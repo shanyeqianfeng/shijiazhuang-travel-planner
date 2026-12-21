@@ -66,9 +66,11 @@ python -m http.server 8000
 
 ```
 E:\CODE\课程设计\
-├─ index.html                    页面结构
+├─ index.html                    页面结构（高德配置从 js/config.js 读取）
+├─ .github\workflows\pages.yml    GitHub Pages 自动部署（Secrets 注入 js/config.js）
 ├─ css\style.css                 全部样式（StyleKit 柔和界面风 soft-ui、响应式）
 ├─ js\app.js                     业务逻辑（地图、遮罩、聚合、列表、多方式路线、全程估计）
+├─ js\config.example.js         高德 Key 配置模板（真正的 js/config.js 被 .gitignore 忽略）
 ├─ data\pois.js                  31 个 POI + 4 条推荐路线
 ├─ data\baike.js                 图文缓存（28 条百度百科 + 3 条高德地图 POI 照片，共 31 条）
 ├─ data\boundary.js              石家庄市行政边界（简化 654 点）+ 外包框
@@ -220,6 +222,19 @@ GitHub Pages 部署：
 | 控制台报错 | ✅ 0 条 |
 | soft-ui tokens | 读取计算样式 | 雾灰画布、24px 卡片、16px 按钮/输入框、指定阴影与字体 | ✅ body `rgb(241,245,249)`，panel 24px / shadow `rgba(148,163,184,.25) 0 12px 32px`，按钮 16px / shadow `rgba(99,102,241,.25) 0 10px 24px`，输入框 16px / 雾灰底 |
 | 响应式 | 1280 / 820 宽度 | 不出现横向溢出 | ✅ scrollWidth = innerWidth（1280 / 820） |
+
+## 九、在线部署与公开仓库安全
+
+- 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
+- 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
+- 目标子域名：`travel.qianfeng.online`（Cloudflare DNS 中给 `travel` 添加 CNAME → `shanyeqianfeng.github.io`，代理状态先设为仅 DNS；随后在 GitHub Pages 设置自定义域名 `travel.qianfeng.online` 并启用 HTTPS）。
+- 公开仓库不含真实高德 Key：
+  - `index.html` 只读取 `js/config.js`；
+  - `js/config.js` 在 `.gitignore` 中，仓库里只有 `js/config.example.js` 模板；
+  - 仓库 Secrets 保存 `AMAP_JS_KEY`、`AMAP_SECURITY_JS_CODE`，`.github/workflows/pages.yml` 构建时生成 `js/config.js`，不写回仓库；
+  - `tools/fetch_baike.py` 的高德 Web 服务 Key 改为从环境变量 `AMAP_KEY` 读取，无默认值；千帆从 `QIANFAN_API_KEY` 读取。
+- 仓库已重建为干净的单条提交历史，旧提交（含真实 Key）已随旧库删除；源码扫描无 Key 字符串，`js/` 下只有 `app.js` 与 `config.example.js`。
+- 说明：高德 JS API Key 与安全密钥最终会出现在浏览器加载的 `config.js` 中，这是 JS API 2.0 的标准用法；请在阿里/高德控制台给 `travel.qianfeng.online` 和 `shanyeqianfeng.github.io` 配置域名白名单。Web 服务 Key 只用于本地抓取脚本，不进入公开仓库与线上页面。
 
 ## 九、可以继续加的点
 
