@@ -840,6 +840,56 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .tr-stations { color: #475569; }
 .tr-walk { font-size: 11px; color: var(--color-subtle); }
 
+/* ---------------- 底图风格切换 ---------------- */
+.map-style-switch {
+  position: absolute; right: 20px; bottom: 20px; z-index: 130;
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+}
+.map-style-switch .style-btn {
+  border: none; background: transparent; cursor: pointer;
+  padding: 7px 11px; border-radius: 999px;
+  font-family: inherit; font-size: 12px; font-weight: 600;
+  color: var(--color-muted); white-space: nowrap;
+  transition: background 240ms ease, color 240ms ease, box-shadow 240ms ease, transform 240ms ease;
+}
+.map-style-switch .style-btn:hover { color: var(--color-indigo-deep); background: var(--color-mist); }
+.map-style-switch .style-btn.active {
+  color: #ffffff; background: var(--color-indigo);
+  box-shadow: 0 6px 14px rgba(99, 102, 241, 0.28);
+}
+.map-style-switch .style-btn:active { transform: scale(0.95); }
+
+/* 浅色柔光底图：未配置自定义样式 ID 时，给瓦片层加一点低饱和/提亮 */
+#map .amap-layers > canvas.amap-layer { transition: filter 360ms ease; }
+#map.map-soft .amap-layers > canvas.amap-layer { filter: saturate(0.86) contrast(0.96) brightness(1.02); }
+
+/* 路线端点圆点 + 选中的到达行高亮 */
+.route-dot {
+  box-sizing: border-box; width: 13px; height: 13px; border-radius: 999px;
+  background: var(--dot); border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.24);
+  pointer-events: none;
+}
+.route-dot.mid { width: 10px; height: 10px; border-width: 2px; }
+.est-row.arrive { cursor: pointer; }
+.est-row.arrive.active-leg {
+  background: var(--color-indigo-soft);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.22), 0 10px 22px rgba(99, 102, 241, 0.14);
+  transform: translateY(-2px);
+}
+.est-row.arrive.active-leg .est-dot { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16); }
+
+/* 选中地点标记：柔和呼吸光环 */
+@keyframes pinPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 18px 32px rgba(99, 102, 241, 0.28); }
+  50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0.08), 0 18px 34px rgba(99, 102, 241, 0.28); }
+}
+.poi-pin.active { animation: pinPulse 2s ease-in-out infinite; }
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1320px) {
   body { overflow: auto; }
@@ -895,6 +945,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   }
   .info-tags { display: none; }
   .map-ctrl { top: 14px; right: 14px; }
+  .map-style-switch { right: 14px; bottom: 14px; }
+  .map-style-switch .style-btn { padding: 6px 9px; font-size: 11.5px; }
 }
 
 /* 减少动效偏好 */

@@ -51,7 +51,8 @@
     lastPlan: null,
     planning: false,
     expandedIds: [],
-    expandedZoom: 0
+    expandedZoom: 0,
+    selectedLeg: -1
   };
 
   const $ = (id) => document.getElementById(id);
@@ -60,12 +61,31 @@
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     }[c]));
 
+  const MAP_STYLE_KEY = "sjz.mapStyle";
+  // 可选：在高德「自定义地图」控制台创建浅色样式后，把样式 ID 填在这里（例如 "abc123..."）
+  const LIGHT_STYLE_ID = "";
+  const MAP_STYLES = {
+    light: {
+      label: "浅色",
+      style: LIGHT_STYLE_ID ? "amap://styles/" + LIGHT_STYLE_ID : "amap://styles/whitesmoke",
+      satellite: false
+    },
+    dark: { label: "夜游", style: "amap://styles/dark", satellite: false },
+    satellite: { label: "卫星", style: "", satellite: true }
+  };
+
   let map = null;
   let infoWindow = null;
   let routeLines = [];
+  let routeDots = [];
   let legServices = [];
   const markers = new Map();
   let clusterMarkers = [];
+  let baseMapLayers = null;
+  let satelliteLayers = null;
+  let cityMask = null;
+  let cityOutline = null;
+  let currentMapStyle = "light";
   let lastMarkerClick = 0;
   let infoTimer = null;
   let toastTimer = null;
@@ -262,8 +282,10 @@
       zooms: [8.6, 18],
       mapStyle: "amap://styles/whitesmoke",
       resizeEnable: true,
-      features: ["bg", "road", "building", "point"]
+      // 隐藏高德默认 POI 标注，让自建地点标记与图文卡片更突出
+      features: ["bg", "road", "building"]
     });
+    try { baseMapLayers = map.getLayers(); } catch (e) { baseMapLayers = null; }
 
     // 1) 限制拖动范围：只能拖到石家庄市外包框内
     try {
@@ -325,6 +347,15 @@
     map.on("moveend", scheduleClusters);
     renderClusters();
 
+    // 底图风格：浅色 / 夜游 / 卫星，记住上次选择
+    let savedStyle = "light";
+    try { savedStyle = localStorage.getItem(MAP_STYLE_KEY) || "light"; } catch (e) { /* ignore */ }
+    if (!MAP_STYLES[savedStyle]) savedStyle = "light";
+    applyMapStyle(savedStyle, { silent: true });
+    document.querySelectorAll(".style-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyMapStyle(btn.dataset.mapStyle));
+    });
+
     // 自定义控件
     $("zoomIn").addEventListener("click", () => map.zoomIn());
     $("zoomOut").addEventListener("click", () => map.zoomOut());
@@ -335,7 +366,7 @@
     if (!CITY_BOUNDARY.length) return;
     try {
       const outer = [[-360, 90], [-360, -90], [360, -90], [360, 90]];
-      const mask = new AMap.Polygon({
+      cityMask = new AMap.Polygon({
         path: [[outer, CITY_BOUNDARY]],
         fillColor: "#f1f5f9",
         fillOpacity: 1,
@@ -345,9 +376,9 @@
         bubble: true,
         cursor: "default"
       });
-      mask.setMap(map);
+      cityMask.setMap(map);
 
-      const outline = new AMap.Polygon({
+      cityOutline = new AMap.Polygon({
         path: CITY_BOUNDARY,
         fillOpacity: 0,
         strokeColor: "#a5b4fc",
@@ -356,8 +387,58 @@
         zIndex: 21,
         bubble: true
       });
-      outline.setMap(map);
+      cityOutline.setMap(map);
     } catch (e) { /* ignore */ }
+  }
+
+  // 让市域外遮罩跟随底图风格（暗色底图用深色遮罩，否则会露出一大块浅灰）
+  function paintCityMask(name) {
+    const dark = name === "dark";
+    try {
+      if (cityMask) {
+        cityMask.setOptions({
+          fillColor: dark ? "#0b1220" : "#f1f5f9",
+          strokeColor: dark ? "#0b1220" : "#f1f5f9"
+        });
+      }
+      if (cityOutline) {
+        cityOutline.setOptions({ strokeColor: dark ? "#818cf8" : "#a5b4fc" });
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  // 底图风格切换；卫星用 Satellite + RoadNet 图层，其余用 TileLayer + setMapStyle
+  function applyMapStyle(name, opts) {
+    if (!map) return;
+    if (!MAP_STYLES[name]) name = "light";
+    const meta = MAP_STYLES[name];
+    try {
+      if (meta.satellite) {
+        if (!satelliteLayers) {
+          satelliteLayers = [new AMap.TileLayer.Satellite(), new AMap.TileLayer.RoadNet()];
+        }
+        map.setLayers(satelliteLayers);
+      } else {
+        if (baseMapLayers && baseMapLayers.length) map.setLayers(baseMapLayers);
+        if (meta.style) map.setMapStyle(meta.style);
+        try { map.setFeatures(["bg", "road", "building"]); } catch (e) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+    currentMapStyle = name;
+    paintCityMask(name);
+    try {
+      const el = $("map");
+      if (el) {
+        el.classList.toggle("map-soft", name === "light" && !LIGHT_STYLE_ID);
+        el.classList.toggle("map-dark", name === "dark");
+      }
+    } catch (e) { /* ignore */ }
+    document.querySelectorAll(".style-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mapStyle === name);
+    });
+    if (!opts || !opts.silent) {
+      try { localStorage.setItem(MAP_STYLE_KEY, name); } catch (e) { /* ignore */ }
+    }
   }
 
   // 最小缩放：保证当前视口不超出石家庄外包框（防止缩得太小看到外地）
@@ -792,30 +873,85 @@
     };
   }
 
-  function drawRouteLine(path, mode, dashed) {
+  function drawRouteLine(path, mode, dashed, legIndex) {
     if (!path || path.length < 2 || !map) return;
     try {
       const meta = MODE_META[mode] || MODE_META.drive;
+      const isWalk = mode === "walk";
+      const weight = isWalk ? 5 : 6;
+      const opacity = isWalk ? 0.95 : 0.9;
       const line = new AMap.Polyline({
         path: path,
         map: map,
         strokeColor: meta.color,
-        strokeWeight: 6,
-        strokeOpacity: 0.9,
-        strokeStyle: dashed ? "dashed" : "solid",
+        strokeWeight: weight,
+        strokeOpacity: opacity,
+        // 步行始终用虚线；其他方式的失败兜底直线也用虚线
+        strokeStyle: (isWalk || dashed) ? "dashed" : "solid",
         lineJoin: "round",
         lineCap: "round",
-        zIndex: 70
+        zIndex: 70,
+        bubble: true
       });
+      line.__legIndex = legIndex;
+      line.__baseWeight = weight;
+      line.__baseOpacity = opacity;
       routeLines.push(line);
     } catch (e) { /* ignore */ }
+  }
+
+  // 路线端点圆点（DOM 标记，显示在地点标记上层）：起点薄荷绿、终点玫红、中间站靛蓝
+  function drawRouteDots(start, stops) {
+    if (!map || !start || !stops || !stops.length) return;
+    const pts = [start].concat(stops);
+    pts.forEach((p, i) => {
+      if (!p || !isFinite(p.lng) || !isFinite(p.lat)) return;
+      const isStart = i === 0;
+      const isEnd = i === pts.length - 1;
+      const color = isStart ? "#10b981" : isEnd ? "#ec4899" : "#6366f1";
+      try {
+        const div = document.createElement("div");
+        div.className = "route-dot " + (isStart ? "start" : isEnd ? "end" : "mid");
+        div.style.setProperty("--dot", color);
+        const marker = new AMap.Marker({
+          position: [p.lng, p.lat],
+          content: div,
+          anchor: "center",
+          zIndex: 320,
+          clickable: false,
+          bubble: true,
+          map: map
+        });
+        routeDots.push(marker);
+      } catch (e) { /* ignore */ }
+    });
+  }
+
+  // 高亮某一程路线（点击时间轴上的到达行触发）
+  function highlightRouteLeg(index) {
+    routeLines.forEach((line) => {
+      try {
+        const on = index != null && line.__legIndex === index;
+        const baseWeight = line.__baseWeight || 6;
+        line.setOptions({
+          strokeWeight: on ? baseWeight + 4 : baseWeight,
+          strokeOpacity: on ? 1 : (line.__baseOpacity != null ? line.__baseOpacity : 0.9),
+          zIndex: on ? 88 : 70
+        });
+      } catch (e) { /* ignore */ }
+    });
   }
 
   function clearRouteOverlay() {
     routeLines.forEach((line) => {
       try { line.setMap(null); } catch (e) { /* ignore */ }
     });
+    routeDots.forEach((dot) => {
+      try { dot.setMap(null); } catch (e) { /* ignore */ }
+    });
     routeLines = [];
+    routeDots = [];
+    state.selectedLeg = -1;
   }
 
   function fitRouteBounds(points) {
@@ -1012,9 +1148,11 @@
           failed++;
         }
         legs.push(leg);
-        drawRouteLine(leg.path, mode, !!leg.fallback);
+        drawRouteLine(leg.path, mode, !!leg.fallback, i);
       }
       state.lastPlan = { startName: start.name, mode, stops, legs, failed };
+      state.selectedLeg = -1;
+      drawRouteDots(start, stops);
       renderItinerary();
       fitRouteBounds([start].concat(stops));
       if (failed) toast("有 " + failed + " 程重试后仍未获取到在线结果，已用直线估算（可再点开始规划重试）");
@@ -1075,7 +1213,7 @@
       totalDist += leg.dist;
       cur = addMinutes(cur, mins);
       const arriveDay = fmtDate(cur) === fmtDate(startDate) ? "" : fmtDate(cur) + " ";
-      rows.push(`<div class="est-row arrive">
+      rows.push(`<div class="est-row arrive" data-leg="${i}" title="点击高亮这一程路线">
         <span class="est-time">${fmtHM(cur)}</span>
         <span class="est-dot ${lp.mode}"></span>
         <div class="est-main"><b>到达 · ${esc(stop.name)}</b>
@@ -1099,6 +1237,11 @@
         <span class="muted">${fmtDate(startDate)} ${fmtHM(startDate)} 出发 · ${modeLabel} · ${lp.stops.length} 站 · 总里程 ${(totalDist / 1000).toFixed(1)} km${endDay}</span>`;
     }
     box.innerHTML = rows.join("");
+    box.querySelectorAll(".est-row.arrive").forEach((row) => {
+      const legIndex = Number(row.dataset.leg);
+      row.classList.toggle("active-leg", legIndex === state.selectedLeg);
+    });
+    highlightRouteLeg(state.selectedLeg >= 0 ? state.selectedLeg : null);
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -1144,6 +1287,18 @@
     $("routeStops").addEventListener("click", (e) => {
       const rm = e.target.closest(".rm");
       if (rm) removeRoute(rm.dataset.rm);
+    });
+    // 点击到达行：高亮对应那一程的路线
+    $("estimateList").addEventListener("click", (e) => {
+      const row = e.target.closest(".est-row.arrive[data-leg]");
+      if (!row || !state.lastPlan) return;
+      const idx = Number(row.dataset.leg);
+      if (!isFinite(idx)) return;
+      state.selectedLeg = state.selectedLeg === idx ? -1 : idx;
+      $("estimateList").querySelectorAll(".est-row.arrive").forEach((r) => {
+        r.classList.toggle("active-leg", Number(r.dataset.leg) === state.selectedLeg);
+      });
+      highlightRouteLeg(state.selectedLeg >= 0 ? state.selectedLeg : null);
     });
     // 游览时间修改（分钟）
     $("routeStops").addEventListener("change", (e) => {
