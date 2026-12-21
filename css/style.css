@@ -414,34 +414,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   z-index: 5;
 }
 
-/* 点聚合：用户指定组合图标 + 柔和数字徽标 */
-.cluster-marker {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer;
-  transition: transform 300ms ease, filter 300ms ease;
-  filter: drop-shadow(0 8px 14px rgba(99, 102, 241, 0.22));
-}
-.cluster-marker:hover { transform: scale(1.08); }
-.cluster-marker img {
-  width: 100%; height: 100%; display: block;
-  pointer-events: none;
-  object-fit: contain;
-}
-.cluster-count {
-  position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%);
-  min-width: 18px; height: 18px; padding: 0 4px;
-  border-radius: 999px;
-  background: var(--color-indigo); color: #ffffff;
-  border: 2px solid var(--color-cloud);
-  box-shadow: 0 6px 14px rgba(99, 102, 241, 0.30);
-  display: flex; align-items: center; justify-content: center;
-  font-family: var(--font-sans);
-  font-size: 10px; font-weight: 700; line-height: 1;
-  pointer-events: none;
-  box-sizing: border-box;
-}
-
 /* InfoWindow 自定义卡片（Soft Card） */
 .amap-info-contentContainer { overflow: visible !important; }
 .amap-info-content {

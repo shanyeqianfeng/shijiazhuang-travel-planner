@@ -65,8 +65,6 @@
     durations: {},
     lastPlan: null,
     planning: false,
-    expandedIds: [],
-    expandedZoom: 0,
     selectedLeg: -1
   };
 
@@ -94,7 +92,6 @@
   let routeDots = [];
   let legServices = [];
   const markers = new Map();
-  let clusterMarkers = [];
   let baseMapLayers = null;
   let satelliteLayers = null;
   let cityMask = null;
@@ -146,17 +143,13 @@
     return list;
   }
 
-  /* ---------------- 标记与自定义聚合 ---------------- */
-  const CLUSTER_GRID = 58;
-
-  // 创建所有单独地点标记（后续按聚合结果显示/隐藏）
+  /* ---------------- 地点标记（已取消聚合，允许图标重合） ---------------- */
   function createPoiMarkers() {
     markers.clear();
     POIS.forEach((p) => {
       const meta = CAT_META[p.category] || CAT_META["景点"];
       const el = document.createElement("div");
       el.className = "poi-pin";
-      el.dataset.poiId = p.id;
       el.style.setProperty("--c", meta.color);
       el.innerHTML = `<img src="${poiIcon(p)}" alt="">`;
       el.addEventListener("click", (ev) => {
@@ -169,7 +162,7 @@
         content: el,
         anchor: "center",
         zIndex: 100,
-        map: null
+        map: map
       });
       marker.__sjzEl = el;
       marker.__sjzItem = p;
@@ -177,111 +170,18 @@
     });
   }
 
-  function clearClusterMarkers() {
-    clusterMarkers.forEach((m) => {
-      try { m.setMap(null); } catch (e) { /* ignore */ }
-    });
-    clusterMarkers = [];
-  }
-
-  function addClusterMarker(members) {
-    const count = members.length;
-    const lng = members.reduce((sum, p) => sum + p.lng, 0) / count;
-    const lat = members.reduce((sum, p) => sum + p.lat, 0) / count;
-    const size = count < 5 ? 36 : count < 10 ? 42 : 50;
-    const div = document.createElement("div");
-    div.className = "cluster-marker";
-    div.dataset.ids = members.map((p) => p.id).join(",");
-    div.style.width = size + "px";
-    div.style.height = size + "px";
-    div.innerHTML = `<img src="img/icons/cluster.png" alt=""><span class="cluster-count">` +
-      (count >= 1000 ? (count / 1000).toFixed(1) + "k" : String(count)) + `</span>`;
-    div.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      lastMarkerClick = Date.now();
-      zoomToCluster(members);
-    });
-    const marker = new AMap.Marker({
-      position: [lng, lat],
-      content: div,
-      anchor: "center",
-      zIndex: 90,
-      map: map
-    });
-    marker.__sjzMembers = members;
-    clusterMarkers.push(marker);
-  }
-
-  // 按当前缩放把地点投影到屏幕网格：格内 ≥2 合并为聚合点，否则单独显示。
-  // 聚合点的成员由我们自己计算，所以点击时能拿到完整、准确的成员列表。
-  function renderClusters() {
+  // 按搜索/分类筛选结果显示或隐藏标记；不做聚合，重叠的地点图标直接叠加显示
+  function syncMarkers() {
     if (!map) return;
-    clearClusterMarkers();
-    const list = getFiltered();
-    const visibleIds = new Set(list.map((p) => p.id));
+    const visibleIds = new Set(getFiltered().map((p) => p.id));
     markers.forEach((m, pid) => {
-      if (!visibleIds.has(pid)) {
-        try { m.setMap(null); } catch (e) { /* ignore */ }
-      }
-    });
-    const expanded = new Set(state.expandedIds || []);
-    const groups = new Map();
-    const singles = [];
-    list.forEach((p) => {
-      if (expanded.has(p.id)) { singles.push(p); return; }
-      let px = null;
-      try { px = map.lngLatToContainer(new AMap.LngLat(p.lng, p.lat)); } catch (e) { px = null; }
-      if (!px) { singles.push(p); return; }
-      const key = Math.floor(px.x / CLUSTER_GRID) + "," + Math.floor(px.y / CLUSTER_GRID);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(p);
-    });
-    groups.forEach((arr) => {
-      if (arr.length === 1) singles.push(arr[0]);
-      else addClusterMarker(arr);
-    });
-    // 先隐藏不是单独显示的点，再把单独点挂上地图
-    const singleIds = new Set(singles.map((p) => p.id));
-    markers.forEach((m, pid) => {
-      if (!singleIds.has(pid)) {
-        try { m.setMap(null); } catch (e) { /* ignore */ }
-      }
-    });
-    singles.forEach((p) => {
-      const m = markers.get(p.id);
-      if (m) {
+      if (visibleIds.has(pid)) {
         m.setMap(map);
-        m.setzIndex(p.id === state.activeId ? 300 : 100);
+        m.setzIndex(pid === state.activeId ? 300 : 100);
+      } else {
+        try { m.setMap(null); } catch (e) { /* ignore */ }
       }
     });
-  }
-
-  // 点击聚合点：把该聚合点包含的全部地点都放进屏幕（带边距），并强制它们单独显示。
-  function zoomToCluster(members) {
-    if (!map || !members || members.length < 2) return;
-    let minLng = 999, maxLng = -999, minLat = 999, maxLat = -999;
-    members.forEach((p) => {
-      minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
-      minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
-    });
-    const spanLng = Math.max(0.0006, maxLng - minLng);
-    const spanLat = Math.max(0.0006, maxLat - minLat);
-    let size;
-    try { size = map.getSize(); } catch (e) { size = { getWidth: () => 858, getHeight: () => 743 }; }
-    const padX = 96, padY = 90; // 40px 标记 + 预留安全边距
-    const w = Math.max(200, size.getWidth() - padX * 2);
-    const h = Math.max(160, size.getHeight() - padY * 2);
-    const latMid = ((minLat + maxLat) / 2) * Math.PI / 180;
-    const zLon = Math.log2((360 * w) / (256 * spanLng));
-    const zLat = Math.log2((360 * h * Math.cos(latMid)) / (256 * spanLat));
-    let target = Math.min(18, zLon, zLat);
-    target = Math.min(18, Math.max(target, map.getZoom() + 0.4));
-    // 目标级别下强制这些成员不参与聚合，直到缩回较远的级别
-    state.expandedIds = members.map((p) => p.id);
-    state.expandedZoom = target;
-    map.setZoomAndCenter(target, [(minLng + maxLng) / 2, (minLat + maxLat) / 2], true);
-    renderClusters();
-    setTimeout(renderClusters, 80);
   }
 
   function initMap() {
@@ -338,24 +238,9 @@
       clearActive();
     });
 
-    // 自建聚合：成员由我们计算，点击聚合点时能拿到完整成员并全部放进屏幕
+    // 创建全部地点标记并显示（不聚合，允许重合）
     createPoiMarkers();
-    let clusterRenderTimer = null;
-    const scheduleClusters = () => {
-      clearTimeout(clusterRenderTimer);
-      clusterRenderTimer = setTimeout(() => {
-        try {
-          if (state.expandedZoom && map.getZoom() < state.expandedZoom - 0.6) {
-            state.expandedIds = [];
-            state.expandedZoom = 0;
-          }
-        } catch (e) { /* ignore */ }
-        renderClusters();
-      }, 90);
-    };
-    map.on("zoomend", scheduleClusters);
-    map.on("moveend", scheduleClusters);
-    renderClusters();
+    syncMarkers();
 
     // 底图风格：浅色 / 夜览 / 卫星，记住上次选择
     let savedStyle = "light";
@@ -479,7 +364,7 @@
       ), true, [46, 46, 46, 46]);
     } catch (e) { /* ignore */ }
     // 立即调整视野后刷新聚合
-    setTimeout(() => { updateMinZoom(); renderClusters(); }, 120);
+    setTimeout(updateMinZoom, 120);
   }
 
   /* ---------------- 列表 ---------------- */
@@ -1379,7 +1264,7 @@
   function refreshFilter() {
     const list = getFiltered();
     renderList();
-    renderClusters();
+    syncMarkers();
     if (state.activeId && !list.some((p) => p.id === state.activeId)) {
       state.activeId = null;
       if (infoWindow) infoWindow.close();

@@ -1,6 +1,6 @@
 # 石家庄旅游出行规划 · WebGIS 课程设计
 
-> 一个纯前端的 WebGIS 展示页：高德地图 + 点聚合 + 分类检索 + 多方式路线规划（步行/骑行/驾车/公共交通）+ 全程时间估计
+> 一个纯前端的 WebGIS 展示页：高德地图 + 分类检索 + 多方式路线规划（步行/骑行/驾车/公共交通）+ 全程时间估计
 > 视觉：StyleKit「柔和界面风」soft-ui（大圆角、雾灰画布、白卡片、靛蓝主色、彩色柔光阴影）
 > 地图只显示石家庄市域范围，限制拖出市外，并限制最大缩小比例
 
@@ -24,7 +24,7 @@ python -m http.server 8000
 
 ### 需要联网
 
-- 高德地图 JS API（底图瓦片、点聚合、步行/骑行/驾车/公交换乘路线、地点搜索）
+- 高德地图 JS API（底图瓦片、步行/骑行/驾车/公交换乘路线、地点搜索）
 - 页面本身不再依赖 ECharts 等外部 CDN 资源
 
 ## 二、功能清单
@@ -33,7 +33,7 @@ python -m http.server 8000
 |---|---|
 | 地图范围 | **只显示石家庄市**：用石家庄行政边界做遮罩，市域外统一遮成页面雾灰（`#f1f5f9`）；拖动范围限制在市域内；选中的点/路线仍正常显示 |
 | 缩放限制 | **最小缩放级别动态计算并留出富余**（按地图尺寸算“刚好装下市域”的级别再缩小 0.5 级，当前约 8.75 级、随容器尺寸变化），四周留出雾灰留白，不会贴边/裁切；最大 18 级 |
-| 点聚合（自建） | 不再用 AMap.MarkerCluster：每个 POI 建单独 Marker，按当前缩放投影到屏幕网格（58px）分组；聚合点使用三色组合图标 + 数字徽标；**点击聚合点按完整成员外包框 fit，保证该聚合区所有地点都在屏幕内并单独显示** |
+| 地点标记 | 每个 POI 直接显示一个独立 AMap.Marker，不再聚合、允许图标重合；搜索/分类筛选时显示或隐藏对应标记；点击标记打开信息窗 |
 | 底图风格 | 浅色（远山白 + 柔光滤镜，可选自定义样式 ID）/ 夜览（`dark`）/ 卫星（Satellite + RoadNet）三态切换，左上角按钮，`localStorage` 记住上次选择；隐藏高德默认 POI 标注 |
 | 分类符号化 | 景点 / 商圈 / 交通 三类，使用素材图标（裁剪为透明圆形 PNG，见 `img/icons/`）；地图标记、图例、分类 chips 使用图标；列表卡片与信息窗有百科图片时优先显示图片，无百科数据时回退分类图标/分类色柔光封面；**机场单独使用飞机图标**（`img/icons/airport.png`） |
 | 百科图文 | 28 个 POI 使用百度百科首图与摘要，另外 3 个（长安万达广场、欢乐汇 100FUN CITY、砂之船奥莱）用高德 POI 照片与本地简介补齐：31/31 卡片都有图片；左栏显示 60px 缩略图 + 一句简介；信息窗显示封面图 + 摘要（前 80 字）+ 「百科 ↗」/「高德 ↗」链接 |
@@ -77,7 +77,7 @@ E:\CODE\课程设计\
 ├─ site.webmanifest              PWA manifest（192/512 图标、主题色）
 ├─ .github\workflows\pages.yml    GitHub Pages 自动部署（Secrets 注入 js/config.js）
 ├─ css\style.css                 全部样式（StyleKit 柔和界面风 soft-ui、响应式）
-├─ js\app.js                     业务逻辑（地图、遮罩、聚合、列表、多方式路线、全程估计）
+├─ js\app.js                     业务逻辑（地图、遮罩、标记、列表、多方式路线、全程估计）
 ├─ js\config.example.js         高德 Key 配置模板（真正的 js/config.js 被 .gitignore 忽略）
 ├─ data\pois.js                  31 个 POI + 4 条推荐路线
 ├─ data\baike.js                 图文缓存（28 条百度百科 + 3 条高德地图 POI 照片，共 31 条）
@@ -87,7 +87,7 @@ E:\CODE\课程设计\
 ├─ img\favicon-*.png             favicon PNG（16/32/48/192/512）
 ├─ img\apple-touch-icon.png       iOS 主屏图标（180，深色底）
 ├─ tools\fetch_baike.py          百度百科/千帆/高德 POI 照片一次性抓取脚本（生成本地缓存）
-├─ screenshots\                  运行截图（01~12）
+├─ screenshots\                  运行截图（01~08、11~12）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
 ├─ 启动.bat                      一键启动本地服务
 └─ README.md
@@ -100,7 +100,7 @@ E:\CODE\课程设计\
 - 市域边界来自 DataV GeoAtlas 的 `130100.json`（石家庄市），已用 Douglas-Peucker 简化为 654 个点（约 150m 精度），坐标同为 GCJ-02。
 - 分类图标来自 `素材\` 的素材图片（景点/商圈/交通三张 2048×2048，以及机场一张 1536×1536），已裁到圆形图标区域、去除白底与水印，导出为 128×128 透明 PNG；原始素材保留在 `素材\` 目录。
 - 单个 POI 可用 `icon` 字段覆盖分类图标：目前「石家庄正定国际机场」(`p30`) 使用 `img/icons/airport.png`。
-- 聚合图标来自素材 `素材\AD353295-182F-4B27-85BB-655BAA10CB53(20261221-19.png`（景点/商圈/交通三色组合，874×874），去除白底后导出为 `img/icons/cluster.png`（128×128 透明 PNG）。
+- 原聚合图标来自素材 `素材\AD353295-182F-4B27-85BB-655BAA10CB53(20261221-19.png`，素材仍保留、`img/icons/cluster.png` 也在，但当前版本不做聚合、不再使用该图标。
 - POI 基础简介/标签为课程设计自写，主要用于展示；百科摘要/首图来自百度百科（28 条），百度百科没有可靠词条的 3 个商圈用高德 POI 搜索返回的 `photos` 与本地简介补齐（`source: "高德地图"`）。统一缓存在 `data/baike.js`（`window.SJZ_BAIKE`），图片位于 `img/baike/`（31 张）。卡片优先用缓存 `desc`，信息窗优先用缓存 `abstract`。
 - 数据文件：`data/pois.js`（`window.SJZ_POIS`、`window.SJZ_PRESETS`）；百科：`data/baike.js`；边界：`data/boundary.js`（`window.SJZ_BOUNDARY`、`window.SJZ_BOUNDS`）。
 - 修改/新增 POI：在 `SJZ_POIS` 数组里加一个对象，字段参考：
@@ -122,17 +122,15 @@ E:\CODE\课程设计\
 1. **行政区遮罩**：用一个覆盖全世界的超大矩形（`[-360,90] … [360,-90]`）+ 石家庄边界作为“洞”组成带洞多边形，填充色与页面底色一致（`#f1f5f9` 雾灰），叠在底图之上、标记之下 → 市域外看不到其他地市。
 2. **拖动限制**：`map.setLimitBounds(new AMap.Bounds(sw, ne))` 限制只在石家庄外包框内拖拽；另加 `moveend` 事件把中心点夹回范围内兜底。
 3. **最小缩放（留富余）**：`updateMinZoom()` 根据地图容器宽高与市域外包框计算 `fitZ = max(zLon, zLat)`，再取 `minZoom = floor((fitZ - 0.5) * 20) / 20`，调用 `map.setZooms([minZoom, 18])`；窗口缩放时重新计算。最小时市域四周仍有雾灰留白，不会贴边或裁切。
-4. 边界外侧用一圈柔靛蓝描边（`#a5b4fc`）勾出市域轮廓；初始视野 `fitCity()` 使用 `setBounds(..., true, ...)` 立即定位并带 46px 内边距，320ms 后刷新一次聚合数据，避免聚合层停留在地图初始级别。
+4. 边界外侧用一圈柔靛蓝描边（`#a5b4fc`）勾出市域轮廓；初始视野 `fitCity()` 使用 `setBounds(..., true, ...)` 立即定位并带 46px 内边距，120ms 后更新最小缩放。
 5. 底图默认使用高德 `amap://styles/whitesmoke` 远山白 + 轻微 CSS 柔光滤镜（低饱和/提亮），与 soft-ui 低饱和画布统一；另有 夜览（`dark`）与 卫星（Satellite + RoadNet）三态切换，左上角切换并记住上次选择；隐藏高德默认 POI 标注，让自建标记与图文卡片更突出。
 
-### 点聚合与点击展开
+### 地点标记（不聚合）
 
-- 聚合点图标：三色组合图标 + 右下角数字徽标，尺寸按数量 36 / 42 / 50px 分档。
-- 聚合由本地实现（不使用 `AMap.MarkerCluster`）：`renderClusters()` 把筛选后的 POI 用 `lngLatToContainer` 投到屏幕像素，按 58px 网格分组；格内 ≥2 生成聚合点（成员坐标平均位置），=1 显示单个标记。缩放/平移结束（去抖 90ms）或筛选时重新分组。
-- 点击聚合点：成员列表直接来自本地分组，完整且准确；`zoomToCluster(members)` 计算成员外包框，按地图尺寸预留 96px / 90px 边距求出能装下全部成员的缩放级别，以 bbox 中心 `setZoomAndCenter(target, center, true)` 放大；同时把这些成员 id 记入 `state.expandedIds`，在目标级别强制它们单独显示（即使两点很近也不合并）。
-- 当缩放低于展开级别 0.6 级以上（如回到全城视野）时清空 `expandedIds`，恢复按网格聚合。
-- 这样不再依赖 AMap 的 `clusterData`（实测该成员数组偶尔短于 count，用它的外包框会导致放大跑偏或成员被裁掉）；点击赵州桥 2 点聚合时，赵州桥与柏林禅寺都会在屏幕内。
-- 点击事件绑定在聚合图标自身的 DOM `click` 上（只阻止 `click` 冒泡），不在 AMap marker 的 `click` 回调里调用 `stopPropagation`；否则会打断地图的鼠标抬起/拖拽状态，表现为放大后移动鼠标地图仍跟着走、要再点一次地图才停住。
+- 每个 POI 一个独立的 `AMap.Marker`（40px 白色圆角图标块），直接显示在地图上；**不再生成聚合点，城市中心的 31 个标记允许重合**，上层标记优先响应点击。
+- 搜索/分类筛选：`syncMarkers()` 按 `getFiltered()` 的结果调用 `setMap(map)` 或 `setMap(null)`，只显示匹配的标记，不做任何聚合分组计算。
+- 标记点击：DOM `click` → `selectPoi(id, true)` 打开信息窗并高亮卡片；卡片点击 → `selectPoi(id, false)` 放大到 16 级并弹窗。
+- 被上层图标遮住的点可以放大、从左侧列表搜索/排序定位，或直接点卡片；不再受聚合插件成员数据异常、`click` 跳动/裁切等问题影响。
 
 ## 五之二、柔和界面风（soft-ui）适配
 
@@ -142,7 +140,7 @@ E:\CODE\课程设计\
 - **字体**：`Inter / Nunito / Segoe UI` 字体栈（中文回落 PingFang / 微软雅黑），字重 400/500/600/700；取消原宋体标题。
 - **圆角**：卡片 24px、按钮与输入框 16px、图标/头像/徽标 999px。
 - **阴影**：卡片 `0 12px 32px rgba(148,163,184,.25)`，hover `0 24px 48px rgba(99,102,241,.20)`；主按钮 rest `0 10px 24px rgba(99,102,241,.25)`、hover `0 18px 32px rgba(99,102,241,.35)`、按下 `inset 0 4px 10px rgba(67,56,202,.28)`。
-- **组件**：顶栏为白色磨砂条；左右面板为 24px 白卡片；搜索/文本/时长输入框雾灰底、无描边、16px 圆角，聚焦时白底 + 4px 靛蓝外环 + 柔光；分类 chips、推荐路线、出行偏好为圆角胶囊/分段控件；地图缩放按钮为 42px 圆形浮起按钮，hover 上浮、按下内凹；聚合数字徽标改为靛蓝；信息窗为 24px 白卡片、低饱和分类色柔光封面；toast 为靛蓝胶囊。
+- **组件**：顶栏为白色磨砂条；左右面板为 24px 白卡片；搜索/文本/时长输入框雾灰底、无描边、16px 圆角，聚焦时白底 + 4px 靛蓝外环 + 柔光；分类 chips、推荐路线、出行偏好为圆角胶囊/分段控件；地图缩放按钮为 42px 圆形浮起按钮，hover 上浮、按下内凹；信息窗为 24px 白卡片、低饱和分类色柔光封面；toast 为靛蓝胶囊。
 - **动效**：hover 上浮 2–4px、卡片 hover 图标放大 1.1；主按钮 hover 上浮 4px、按下回落并缩放 0.96；过渡 300–500ms ease-in-out；另提供 `prefers-reduced-motion` 降级与 `:focus-visible` 3px 靛蓝焦点环。
 - **响应式**：保留项目断点 1320px / 900px；实测 1670px（三栏 360 / 1fr / 356，间距 24px）、1280px（两栏 340 + 880，无横向溢出）、820px（单栏 788，无横向溢出）。
 - **适配说明**：页面是地图型工作台，为保证 WebGIS 视图可用，采用全宽三栏布局与 24px 外边距，而未把主内容压到规范的 1200px 居中容器；其余颜色、字体、圆角、阴影、组件状态与动效均按规范实现。
@@ -172,7 +170,7 @@ E:\CODE\课程设计\
 | 夜览 | `amap://styles/dark` | 市域外遮罩同步改成深色 `#0b1220`、边界 `#818cf8`；面板保持 soft-light |
 | 卫星 | `AMap.TileLayer.Satellite` + `AMap.TileLayer.RoadNet` | 卫星影像 + 路网；切换回浅色/夜览会恢复原底图图层并重新应用样式 |
 
-- 隐藏高德默认 POI 标注：初始化 `features: ["bg","road","building"]`（去掉 `point`），只保留自建 31 个标记与聚合图标。
+- 隐藏高德默认 POI 标注：初始化 `features: ["bg","road","building"]`（去掉 `point`），只保留自建 31 个地点标记。
 - 自定义样式 ID：在高德控制台「自定义地图」创建浅色样式并发布，把 ID 填到 `js/app.js` 的 `LIGHT_STYLE_ID`；不需要改 HTML/配置模板。
 - 切换实现：`applyMapStyle(name)` 负责 `setLayers` / `setMapStyle` / `setFeatures` / 遮罩配色 / 按钮态 / 持久化；地图的 `getLayers()` 原始底图保存在 `baseMapLayers`，卫星图层首次使用时创建并缓存。
 
@@ -232,8 +230,7 @@ GitHub Pages 部署：
 | 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡完整显示（top=167 / 高 401） |
 | 地图范围 | ✅ 只有石家庄市域可见，市外为雾灰；边界柔靛蓝描边 |
 | 点击卡片「隆兴寺」 | ✅ 飞到正定并放大到 16 级，弹出自定义信息窗，卡片高亮 |
-| 点击聚合图标 | ✅ 最大聚合点（12 个成员）按成员外包框放大，12 个成员全部在屏幕内且独立显示；点「><」回全城后聚合恢复 |
-| 点击赵州桥聚合点 | ✅ 赵州桥 + 柏林禅寺 2 个成员；两点都在屏幕内，截图 `10-zhaozhou-cluster.png`；点击其中标记只弹信息窗，不跳地图 |
+| 标记不聚合 | 初始加载 + 搜索「古」 | 31 个独立标记、无聚合点；筛选后只显示匹配标记 | ✅ 初始 cards=31 / pins=31 / cluster=0；搜索后 9 cards / 9 pins |
 | 底图风格切换 | 依次点击 夜览 / 卫星 / 浅色，再刷新页面 | 底图切换、遮罩跟随、选择持久化 | ✅ style=dark/satellite/light；卫星显示卫星+路网；刷新后仍为夜览并恢复 `localStorage`；控制台 0 报错 |
 | 隐藏默认 POI 标注 | 读取初始 features | 仅 bg/road/building | ✅ `map.getFeatures()` = `["bg","road","building"]` |
 | 路线精修（驾车） | 古城文化游 3 站 | 3 条线、4 个端点圆点、点击到达行高亮 | ✅ lines=3 / dots=4，点击第 1 程线宽 6→10，activeRows=1；再次点击取消 |
@@ -300,7 +297,7 @@ GitHub Pages 部署：
 |---|---|---|
 | 命名/格式 | `currentMapStyle`、`MAP_STYLES[].label` 只写不读；部分模板字符串过长 | 删除未使用变量/字段；关键函数补注释；`planLeg` 拆出 `planSingleMode`/`parseTransitPlan` |
 | 性能 | 每次筛选重复拼接+小写搜索串；分类计数重复 filter；列表 31 张大图全部立即加载 | `POIS` 初始化时预计算 `__sjzSearch`；`CAT_COUNTS` 只算一次；卡片图 `loading="lazy" decoding="async"` |
-| 设计 | `planLeg` 内步行/骑行/驾车三份重复回调；聚合/风格/路线集中在 IIFE | 三方式合并为 `planSingleMode`；交通换乘解析独立；`applyMapStyle`/`renderClusters` 已按职责拆分；剩余单文件结构在「不足」中说明 |
+| 设计 | `planLeg` 内步行/骑行/驾车三份重复回调；地图/风格/路线集中在 IIFE | 三方式合并为 `planSingleMode`；交通换乘解析独立；`applyMapStyle`/`syncMarkers` 已按职责拆分；剩余单文件结构在「不足」中说明 |
 | 安全 | 百科外链未校验协议；Python `urlopen` 未显式关闭、无下载上限、无协议校验 | `safeUrl` 仅允许 `http(s)`；`http_get` 用 `with` + 2xx/协议校验 + 10MB 上限；`safe_http_url` 过滤 `javascript:`；无 SQL/数据库，因此 SQL 注入不适用 |
 | 资源/健壮性 | 选中卡片后 420ms 延迟弹窗，若期间点地图取消，定时器仍会弹窗 | `clearActive` 清 `infoTimer`；`openInfo` 检查 `state.activeId === p.id`；测试已覆盖 |
 | 可维护性 | 定时器/重试/超时/阈值是散落魔法数字 | 路线重试与超时已集中；README/设计说明补充实现说明与限制 |
