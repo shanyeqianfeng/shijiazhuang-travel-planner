@@ -96,6 +96,9 @@
   let satelliteLayers = null;
   let cityMask = null;
   let cityOutline = null;
+  let cityLimitBounds = null;
+  let focusLimitBounds = null;
+  let freeCenter = false;
   let lastMarkerClick = 0;
   let infoTimer = null;
   let toastTimer = null;
@@ -197,19 +200,25 @@
     });
     try { baseMapLayers = map.getLayers(); } catch (e) { baseMapLayers = null; }
 
-    // 1) 限制拖动范围：只能拖到石家庄市外包框内
+    // 1) 限制拖动范围：只能拖到石家庄市外包框内；点地点居中介绍卡时临时放宽
     try {
-      map.setLimitBounds(new AMap.Bounds(
+      cityLimitBounds = new AMap.Bounds(
         [CITY_BOUNDS.sw[0], CITY_BOUNDS.sw[1]],
         [CITY_BOUNDS.ne[0], CITY_BOUNDS.ne[1]]
-      ));
+      );
+      focusLimitBounds = new AMap.Bounds(
+        [CITY_BOUNDS.sw[0] - 2, CITY_BOUNDS.sw[1] - 2],
+        [CITY_BOUNDS.ne[0] + 2, CITY_BOUNDS.ne[1] + 2]
+      );
+      map.setLimitBounds(cityLimitBounds);
     } catch (e) { /* ignore */ }
 
     // 2) 行政区遮罩：世界范围大矩形挖去石家庄边界，只留石家庄
     buildCityMask();
 
-    // 兜底：即使外部调用 setCenter 把中心设到市外，也拉回石家庄范围
+    // 兜底：即使外部调用 setCenter 把中心设到市外，也拉回石家庄范围（选点居中时除外）
     map.on("moveend", () => {
+      if (freeCenter) return;
       try {
         const c = map.getCenter();
         const lng = typeof c.getLng === "function" ? c.getLng() : c.lng;
@@ -337,6 +346,46 @@
     }
   }
 
+  // 选择地点时临时放宽边界：允许强制移动地图把介绍卡放到地图中心；关闭信息窗后恢复
+  function setFreeCenter(on) {
+    if (!map) return;
+    freeCenter = !!on;
+    try {
+      if (on && focusLimitBounds) {
+        map.setLimitBounds(focusLimitBounds);
+      } else if (!on && cityLimitBounds) {
+        const c = map.getCenter();
+        const lng = c.getLng ? c.getLng() : c[0];
+        const lat = c.getLat ? c.getLat() : c[1];
+        const inside = lng >= CITY_BOUNDS.sw[0] && lng <= CITY_BOUNDS.ne[0] &&
+          lat >= CITY_BOUNDS.sw[1] && lat <= CITY_BOUNDS.ne[1];
+        // 只有当前中心仍在市域内才立即恢复严格边界，避免关闭信息窗时地图突然跳回
+        if (inside) map.setLimitBounds(cityLimitBounds);
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  // 把 .info-card 的中心对齐地图中心：算出“标记应出现在”的屏幕位置，再反推中心经纬度。
+  // 信息窗 offset=(0,-18)，卡片在标记上方；标记需要位于地图中心下方 (卡片高/2 + 18) 处。
+  function centerInfoCard(p) {
+    if (!map || !p || state.activeId !== p.id) return;
+    const card = document.querySelector(".info-card");
+    if (!card) return;
+    const c = map.getCenter();
+    const lat = c.getLat ? c.getLat() : c[1];
+    const mpp = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, map.getZoom());
+    const offset = 18 + card.offsetHeight / 2;
+    const newLat = p.lat + (offset * mpp) / 110540;
+    try { map.setCenter([p.lng, newLat], true); } catch (e) { /* ignore */ }
+  }
+
+  // 信息窗内容渲染后再居中，并在 220ms 后再校正一次（防止 InfoWindow 首次布局/高度变化）
+  function scheduleCenterInfoCard(p) {
+    requestAnimationFrame(() => centerInfoCard(p));
+    setTimeout(() => centerInfoCard(p), 60);
+    setTimeout(() => centerInfoCard(p), 220);
+  }
+
   // 最小缩放：保证当前视口不超出石家庄外包框（防止缩得太小看到外地）
   function updateMinZoom() {
     if (!map || !map.getSize) return;
@@ -439,6 +488,7 @@
   function clearActive() {
     clearTimeout(infoTimer);
     infoTimer = null;
+    setFreeCenter(false);
     if (state.activeId == null) {
       if (infoWindow) infoWindow.close();
       return;
@@ -489,6 +539,8 @@
     if (!infoWindow || !map || !p || state.activeId !== p.id) return;
     infoWindow.setContent(infoHtml(p));
     infoWindow.open(map, [p.lng, p.lat]);
+    // 打开后强制平移地图，让介绍卡整体居中（可暂时突破市域边界）
+    scheduleCenterInfoCard(p);
   }
 
   function selectPoi(id, fromMap) {
@@ -497,6 +549,7 @@
     state.activeId = id;
     refreshActiveUI();
     clearTimeout(infoTimer);
+    setFreeCenter(true);
     if (!fromMap) {
       // 放大到聚合最大级别以上，保证被选中的点单独显示
       const zoom = Math.max(map.getZoom(), 16);
@@ -509,7 +562,7 @@
         const dy = Math.max(60, size.getHeight() * 0.12);
         centerLat = p.lat + (dy * mpp) / 110540;
       } catch (e) { /* ignore */ }
-      map.setZoomAndCenter(zoom, [p.lng, centerLat]);
+      map.setZoomAndCenter(zoom, [p.lng, centerLat], true);
       // 等缩放动画结束再开信息窗，避免高德 autoMove 与动画打架
       infoTimer = setTimeout(() => { infoTimer = null; openInfo(p); }, 420);
     } else {

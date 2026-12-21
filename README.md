@@ -37,7 +37,7 @@ python -m http.server 8000
 | 底图风格 | 浅色（远山白 + 柔光滤镜，可选自定义样式 ID）/ 夜览（`dark`）/ 卫星（Satellite + RoadNet）三态切换，左上角按钮，`localStorage` 记住上次选择；隐藏高德默认 POI 标注 |
 | 分类符号化 | 景点 / 商圈 / 交通 三类，使用素材图标（裁剪为透明圆形 PNG，见 `img/icons/`）；地图标记、图例、分类 chips 使用图标；列表卡片与信息窗有百科图片时优先显示图片，无百科数据时回退分类图标/分类色柔光封面；**机场单独使用飞机图标**（`img/icons/airport.png`） |
 | 百科图文 | 28 个 POI 使用百度百科首图与摘要，另外 3 个（长安万达广场、欢乐汇 100FUN CITY、砂之船奥莱）用高德 POI 照片与本地简介补齐：31/31 卡片都有图片；左栏显示 60px 缩略图 + 一句简介；信息窗显示封面图 + 摘要（前 80 字）+ 「百科 ↗」/「高德 ↗」链接 |
-| 列表联动 | 左侧卡片列表，点击卡片 → 地图飞到该点并弹出信息窗；点击地图标记 → 高亮对应卡片 |
+| 列表联动 | 左侧卡片列表，点击卡片 → 地图飞到该点并弹出信息窗，**地图强制平移使介绍卡整体居中**；点击地图标记 → 高亮对应卡片，同时把介绍卡居中 |
 | 搜索 | 按名称、区县、类型、描述、标签实时过滤（含清空按钮、Esc 清空） |
 | 分类筛选 | 顶部 chips 过滤，列表与地图标记同步显示/隐藏 |
 | 排序 | 评分优先 / 名称排序 / 按区县 |
@@ -120,7 +120,7 @@ E:\CODE\课程设计\
 ## 五、地图范围限制的实现
 
 1. **行政区遮罩**：用一个覆盖全世界的超大矩形（`[-360,90] … [360,-90]`）+ 石家庄边界作为“洞”组成带洞多边形，填充色与页面底色一致（`#f1f5f9` 雾灰），叠在底图之上、标记之下 → 市域外看不到其他地市。
-2. **拖动限制**：`map.setLimitBounds(new AMap.Bounds(sw, ne))` 限制只在石家庄外包框内拖拽；另加 `moveend` 事件把中心点夹回范围内兜底。
+2. **拖动限制**：`map.setLimitBounds(new AMap.Bounds(sw, ne))` 限制只在石家庄外包框内拖拽；另加 `moveend` 事件把中心点夹回范围内兜底。**选点居中时例外**：`setFreeCenter(true)` 把限制临时放宽到市域外 2° 并跳过 `moveend` 回拉，关闭信息窗后恢复（若中心仍在市域内立即恢复严格边界）。
 3. **最小缩放（留富余）**：`updateMinZoom()` 根据地图容器宽高与市域外包框计算 `fitZ = max(zLon, zLat)`，再取 `minZoom = floor((fitZ - 0.5) * 20) / 20`，调用 `map.setZooms([minZoom, 18])`；窗口缩放时重新计算。最小时市域四周仍有雾灰留白，不会贴边或裁切。
 4. 边界外侧用一圈柔靛蓝描边（`#a5b4fc`）勾出市域轮廓；初始视野 `fitCity()` 使用 `setBounds(..., true, ...)` 立即定位并带 46px 内边距，120ms 后更新最小缩放。
 5. 底图默认使用高德 `amap://styles/whitesmoke` 远山白 + 轻微 CSS 柔光滤镜（低饱和/提亮），与 soft-ui 低饱和画布统一；另有 夜览（`dark`）与 卫星（Satellite + RoadNet）三态切换，左上角切换并记住上次选择；隐藏高德默认 POI 标注，让自建标记与图文卡片更突出。
@@ -129,7 +129,7 @@ E:\CODE\课程设计\
 
 - 每个 POI 一个独立的 `AMap.Marker`（40px 白色圆角图标块），直接显示在地图上；**不再生成聚合点，城市中心的 31 个标记允许重合**，上层标记优先响应点击。
 - 搜索/分类筛选：`syncMarkers()` 按 `getFiltered()` 的结果调用 `setMap(map)` 或 `setMap(null)`，只显示匹配的标记，不做任何聚合分组计算。
-- 标记点击：DOM `click` → `selectPoi(id, true)` 打开信息窗并高亮卡片；卡片点击 → `selectPoi(id, false)` 放大到 16 级并弹窗。
+- 标记点击：DOM `click` → `selectPoi(id, true)` 打开信息窗、高亮卡片，并强制平移地图让介绍卡居中；卡片点击 → `selectPoi(id, false)` 放大到 16 级、弹窗并居中。居中用卡片实际高度反推标记位置（`offset = 18 + card.offsetHeight / 2`），卡片中心与地图中心误差约 1~2px。
 - 被上层图标遮住的点可以放大、从左侧列表搜索/排序定位，或直接点卡片；不再受聚合插件成员数据异常、`click` 跳动/裁切等问题影响。
 
 ## 五之二、柔和界面风（soft-ui）适配
@@ -227,10 +227,11 @@ GitHub Pages 部署：
 | 页面加载 | ✅ 31 条卡片，标题栏不再显示地点/区县/主题统计，分类 chips：全部31 / 景点18 / 商圈8 / 交通5 |
 | 百科/高德卡片 | 加载后统计 | 31 张卡片全部有图有简介 | ✅ photo=31、intro=31、回退=0；`loading="lazy"`=31，首屏图加载成功（其余滚动加载） |
 | 高德补图 | 查看 长安万达 / 欢乐汇 / 砂之船 卡片 | 用高德 POI 照片，信息窗显示「高德 ↗」 | ✅ 三张卡片均显示高德照片；p27 信息窗链接为高德 POI 详情 |
-| 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡完整显示（top=167 / 高 401） |
+| 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡高 401，居中误差 ≤2px |
 | 地图范围 | ✅ 只有石家庄市域可见，市外为雾灰；边界柔靛蓝描边 |
 | 点击卡片「隆兴寺」 | ✅ 飞到正定并放大到 16 级，弹出自定义信息窗，卡片高亮 |
 | 标记不聚合 | 初始加载 + 搜索「古」 | 31 个独立标记、无聚合点；筛选后只显示匹配标记 | ✅ 初始 cards=31 / pins=31 / cluster=0；搜索后 9 cards / 9 pins |
+| 介绍卡居中 | 点卡片 p01/p37/p04/p30/p28；总览点标记 | 卡片中心与地图中心一致 | ✅ dx=0、dy=1.3~1.6px；点卡片与点标记都居中；关闭后 fitAll 正常、边界恢复 |
 | 底图风格切换 | 依次点击 夜览 / 卫星 / 浅色，再刷新页面 | 底图切换、遮罩跟随、选择持久化 | ✅ style=dark/satellite/light；卫星显示卫星+路网；刷新后仍为夜览并恢复 `localStorage`；控制台 0 报错 |
 | 隐藏默认 POI 标注 | 读取初始 features | 仅 bg/road/building | ✅ `map.getFeatures()` = `["bg","road","building"]` |
 | 路线精修（驾车） | 古城文化游 3 站 | 3 条线、4 个端点圆点、点击到达行高亮 | ✅ lines=3 / dots=4，点击第 1 程线宽 6→10，activeRows=1；再次点击取消 |
@@ -265,7 +266,7 @@ GitHub Pages 部署：
 
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
-- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261221-2315`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261221-2330`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：
