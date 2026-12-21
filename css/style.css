@@ -338,7 +338,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 #map { width: 100%; height: 100%; }
 .map-legend {
-  position: absolute; top: 20px; left: 20px; z-index: 120;
+  position: absolute; bottom: 20px; right: 20px; z-index: 120;
   padding: 16px 18px 16px;
   border-radius: var(--radius-cards);
   background: rgba(255, 255, 255, 0.88);
@@ -842,7 +842,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 /* ---------------- 底图风格切换 ---------------- */
 .map-style-switch {
-  position: absolute; right: 20px; bottom: 20px; z-index: 130;
+  position: absolute; top: 20px; left: 20px; z-index: 130;
   display: flex; align-items: center; gap: 2px;
   padding: 4px; border-radius: 999px;
   background: rgba(255, 255, 255, 0.9);
@@ -935,7 +935,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .footnote { flex: 0 0 auto; width: 100%; }
   .route-card, .estimate-card { flex: 1 1 auto; width: 100%; }
   .brand-text p { display: none; }
-  .map-legend { top: 14px; left: 14px; padding: 12px 14px; }
+  .map-legend { bottom: 14px; right: 14px; top: auto; left: auto; padding: 12px 14px; }
   .info-cover.photo { height: 96px; }
   .info-desc {
     display: -webkit-box;
@@ -945,7 +945,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   }
   .info-tags { display: none; }
   .map-ctrl { top: 14px; right: 14px; }
-  .map-style-switch { right: 14px; bottom: 14px; }
+  .map-style-switch { top: 14px; left: 14px; }
   .map-style-switch .style-btn { padding: 6px 9px; font-size: 11.5px; }
 }
 

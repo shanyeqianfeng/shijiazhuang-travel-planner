@@ -70,7 +70,7 @@
       style: LIGHT_STYLE_ID ? "amap://styles/" + LIGHT_STYLE_ID : "amap://styles/whitesmoke",
       satellite: false
     },
-    dark: { label: "夜游", style: "amap://styles/dark", satellite: false },
+    dark: { label: "夜览", style: "amap://styles/dark", satellite: false },
     satellite: { label: "卫星", style: "", satellite: true }
   };
 
@@ -347,7 +347,7 @@
     map.on("moveend", scheduleClusters);
     renderClusters();
 
-    // 底图风格：浅色 / 夜游 / 卫星，记住上次选择
+    // 底图风格：浅色 / 夜览 / 卫星，记住上次选择
     let savedStyle = "light";
     try { savedStyle = localStorage.getItem(MAP_STYLE_KEY) || "light"; } catch (e) { /* ignore */ }
     if (!MAP_STYLES[savedStyle]) savedStyle = "light";

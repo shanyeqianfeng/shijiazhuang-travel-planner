@@ -34,7 +34,7 @@ python -m http.server 8000
 | 地图范围 | **只显示石家庄市**：用石家庄行政边界做遮罩，市域外统一遮成页面雾灰（`#f1f5f9`）；拖动范围限制在市域内；选中的点/路线仍正常显示 |
 | 缩放限制 | **最小缩放级别动态计算并留出富余**（按地图尺寸算“刚好装下市域”的级别再缩小 0.5 级，当前约 8.75 级、随容器尺寸变化），四周留出雾灰留白，不会贴边/裁切；最大 18 级 |
 | 点聚合（自建） | 不再用 AMap.MarkerCluster：每个 POI 建单独 Marker，按当前缩放投影到屏幕网格（58px）分组；聚合点使用三色组合图标 + 数字徽标；**点击聚合点按完整成员外包框 fit，保证该聚合区所有地点都在屏幕内并单独显示** |
-| 底图风格 | 浅色（远山白 + 柔光滤镜，可选自定义样式 ID）/ 夜游（`dark`）/ 卫星（Satellite + RoadNet）三态切换，右下角按钮，`localStorage` 记住上次选择；隐藏高德默认 POI 标注 |
+| 底图风格 | 浅色（远山白 + 柔光滤镜，可选自定义样式 ID）/ 夜览（`dark`）/ 卫星（Satellite + RoadNet）三态切换，左上角按钮，`localStorage` 记住上次选择；隐藏高德默认 POI 标注 |
 | 分类符号化 | 景点 / 商圈 / 交通 三类，使用素材图标（裁剪为透明圆形 PNG，见 `img/icons/`）；地图标记、图例、分类 chips 使用图标；列表卡片与信息窗有百科图片时优先显示图片，无百科数据时回退分类图标/分类色柔光封面；**机场单独使用飞机图标**（`img/icons/airport.png`） |
 | 百科图文 | 28 个 POI 使用百度百科首图与摘要，另外 3 个（长安万达广场、欢乐汇 100FUN CITY、砂之船奥莱）用高德 POI 照片与本地简介补齐：31/31 卡片都有图片；左栏显示 60px 缩略图 + 一句简介；信息窗显示封面图 + 摘要（前 80 字）+ 「百科 ↗」/「高德 ↗」链接 |
 | 列表联动 | 左侧卡片列表，点击卡片 → 地图飞到该点并弹出信息窗；点击地图标记 → 高亮对应卡片 |
@@ -64,9 +64,9 @@ python -m http.server 8000
 |---|
 | ![固定时间](screenshots/06-itinerary-fixed.png) |
 
-| 夜游底图 | 卫星底图 |
+| 夜览底图 | 卫星底图 |
 |---|---|
-| ![夜游](screenshots/11-map-dark.png) | ![卫星](screenshots/12-map-satellite.png) |
+| ![夜览](screenshots/11-map-dark.png) | ![卫星](screenshots/12-map-satellite.png) |
 
 ## 三、文件结构
 
@@ -123,7 +123,7 @@ E:\CODE\课程设计\
 2. **拖动限制**：`map.setLimitBounds(new AMap.Bounds(sw, ne))` 限制只在石家庄外包框内拖拽；另加 `moveend` 事件把中心点夹回范围内兜底。
 3. **最小缩放（留富余）**：`updateMinZoom()` 根据地图容器宽高与市域外包框计算 `fitZ = max(zLon, zLat)`，再取 `minZoom = floor((fitZ - 0.5) * 20) / 20`，调用 `map.setZooms([minZoom, 18])`；窗口缩放时重新计算。最小时市域四周仍有雾灰留白，不会贴边或裁切。
 4. 边界外侧用一圈柔靛蓝描边（`#a5b4fc`）勾出市域轮廓；初始视野 `fitCity()` 使用 `setBounds(..., true, ...)` 立即定位并带 46px 内边距，320ms 后刷新一次聚合数据，避免聚合层停留在地图初始级别。
-5. 底图默认使用高德 `amap://styles/whitesmoke` 远山白 + 轻微 CSS 柔光滤镜（低饱和/提亮），与 soft-ui 低饱和画布统一；另有 夜游（`dark`）与 卫星（Satellite + RoadNet）三态切换，右下角切换并记住上次选择；隐藏高德默认 POI 标注，让自建标记与图文卡片更突出。
+5. 底图默认使用高德 `amap://styles/whitesmoke` 远山白 + 轻微 CSS 柔光滤镜（低饱和/提亮），与 soft-ui 低饱和画布统一；另有 夜览（`dark`）与 卫星（Satellite + RoadNet）三态切换，左上角切换并记住上次选择；隐藏高德默认 POI 标注，让自建标记与图文卡片更突出。
 
 ### 点聚合与点击展开
 
@@ -164,13 +164,13 @@ E:\CODE\课程设计\
 
 ### 底图三态
 
-右下角 `.map-style-switch` 三个按钮，`localStorage` 键 `sjz.mapStyle`：
+左上角 `.map-style-switch` 三个按钮（图例 `.map-legend` 移至右下角），`localStorage` 键 `sjz.mapStyle`：
 
 | 模式 | 数据/样式 | 说明 |
 |---|---|---|
 | 浅色 | `amap://styles/whitesmoke` + `#map.map-soft` 柔光滤镜 | 默认；瓦片层 `saturate(.86) contrast(.96) brightness(1.02)`，标记/信息窗不受滤镜影响；`js/app.js` 的 `LIGHT_STYLE_ID` 填入高德自定义样式 ID 后自动改用自定义底图并关闭滤镜 |
-| 夜游 | `amap://styles/dark` | 市域外遮罩同步改成深色 `#0b1220`、边界 `#818cf8`；面板保持 soft-light |
-| 卫星 | `AMap.TileLayer.Satellite` + `AMap.TileLayer.RoadNet` | 卫星影像 + 路网；切换回浅色/夜游会恢复原底图图层并重新应用样式 |
+| 夜览 | `amap://styles/dark` | 市域外遮罩同步改成深色 `#0b1220`、边界 `#818cf8`；面板保持 soft-light |
+| 卫星 | `AMap.TileLayer.Satellite` + `AMap.TileLayer.RoadNet` | 卫星影像 + 路网；切换回浅色/夜览会恢复原底图图层并重新应用样式 |
 
 - 隐藏高德默认 POI 标注：初始化 `features: ["bg","road","building"]`（去掉 `point`），只保留自建 31 个标记与聚合图标。
 - 自定义样式 ID：在高德控制台「自定义地图」创建浅色样式并发布，把 ID 填到 `js/app.js` 的 `LIGHT_STYLE_ID`；不需要改 HTML/配置模板。
@@ -234,7 +234,7 @@ GitHub Pages 部署：
 | 点击卡片「隆兴寺」 | ✅ 飞到正定并放大到 16 级，弹出自定义信息窗，卡片高亮 |
 | 点击聚合图标 | ✅ 最大聚合点（12 个成员）按成员外包框放大，12 个成员全部在屏幕内且独立显示；点「><」回全城后聚合恢复 |
 | 点击赵州桥聚合点 | ✅ 赵州桥 + 柏林禅寺 2 个成员；两点都在屏幕内，截图 `10-zhaozhou-cluster.png`；点击其中标记只弹信息窗，不跳地图 |
-| 底图风格切换 | 依次点击 夜游 / 卫星 / 浅色，再刷新页面 | 底图切换、遮罩跟随、选择持久化 | ✅ style=dark/satellite/light；卫星显示卫星+路网；刷新后仍为夜游并恢复 `localStorage`；控制台 0 报错 |
+| 底图风格切换 | 依次点击 夜览 / 卫星 / 浅色，再刷新页面 | 底图切换、遮罩跟随、选择持久化 | ✅ style=dark/satellite/light；卫星显示卫星+路网；刷新后仍为夜览并恢复 `localStorage`；控制台 0 报错 |
 | 隐藏默认 POI 标注 | 读取初始 features | 仅 bg/road/building | ✅ `map.getFeatures()` = `["bg","road","building"]` |
 | 路线精修（驾车） | 古城文化游 3 站 | 3 条线、4 个端点圆点、点击到达行高亮 | ✅ lines=3 / dots=4，点击第 1 程线宽 6→10，activeRows=1；再次点击取消 |
 | 路线精修（步行） | 切到步行重新规划 | 步行虚线 | ✅ 3 条线 `strokeStyle` 全为 `dashed`，端点圆点仍为 4 个 |
