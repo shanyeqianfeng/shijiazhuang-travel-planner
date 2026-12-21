@@ -1,0 +1,1246 @@
+/* ==========================================================
+   石家庄旅游出行规划 · app.js
+   高德 JS API 2.0（地图 + 点聚合 + 步行/骑行/驾车/公共交通路线）+ 全程时间估计
+   ========================================================== */
+(function () {
+  "use strict";
+
+  const POIS = window.SJZ_POIS || [];
+  const PRESETS = window.SJZ_PRESETS || [];
+  // 合并百度百科缓存（data/baike.js，由 tools/fetch_baike.py 一次性生成）
+  const BAIKE = window.SJZ_BAIKE || {};
+  POIS.forEach((p) => { if (BAIKE[p.id]) p.baike = BAIKE[p.id]; });
+  const CATS = ["景点", "商圈", "交通"];
+  const CAT_META = {
+    "景点": { color: "#6aa88a", soft: "#d9f0e5", dark: "#3f7f66", icon: "img/icons/attraction.png" },
+    "商圈": { color: "#e08a6a", soft: "#fbe1d4", dark: "#b0654a", icon: "img/icons/business.png" },
+    "交通": { color: "#7c8fd6", soft: "#e0e7fd", dark: "#5566b8", icon: "img/icons/traffic.png" }
+  };
+
+  // 石家庄市行政边界（GCJ-02）与外包框
+  const CITY_BOUNDARY = window.SJZ_BOUNDARY || [];
+  const CITY_BOUNDS = window.SJZ_BOUNDS || { sw: [113.5254, 37.4349], ne: [115.4834, 38.7633] };
+  const byId = new Map(POIS.map((p) => [p.id, p]));
+
+  // 取 POI 图标：优先单个 POI 的 icon（如机场），否则用分类图标
+  function poiIcon(p) {
+    if (p && p.icon) return p.icon;
+    const m = CAT_META[(p && p.category) || "景点"] || CAT_META["景点"];
+    return m.icon;
+  }
+
+  // 百科封面图（本地缓存；没有时回退分类图标）
+  function poiPhoto(p) {
+    return p && p.baike && p.baike.image ? p.baike.image : "";
+  }
+
+  function trimText(text, max) {
+    const t = String(text == null ? "" : text).trim();
+    if (t.length <= max) return t;
+    return t.slice(0, max).replace(/[，。；、,;.\s]+$/, "") + "…";
+  }
+
+  const state = {
+    cat: "全部",
+    q: "",
+    sort: "rating",
+    activeId: null,
+    routeIds: [],
+    mode: "drive",
+    durations: {},
+    lastPlan: null,
+    planning: false,
+    expandedIds: [],
+    expandedZoom: 0
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+
+  let map = null;
+  let infoWindow = null;
+  let routeLines = [];
+  let legServices = [];
+  const markers = new Map();
+  let clusterMarkers = [];
+  let lastMarkerClick = 0;
+  let infoTimer = null;
+  let toastTimer = null;
+
+  /* ---------------- 工具 ---------------- */
+  function toast(msg) {
+    const el = $("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function fmtMinutes(min) {
+    if (min < 60) return min + " 分钟";
+    const h = Math.floor(min / 60), m = min % 60;
+    return h + " 小时" + (m ? " " + m + " 分钟" : "");
+  }
+
+  function haversine(a, b) {
+    const R = 6371;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lng - a.lng);
+    const s = Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+
+  /* ---------------- 过滤与排序 ---------------- */
+  function getFiltered() {
+    const q = state.q.toLowerCase();
+    let list = POIS.filter((p) => {
+      if (state.cat !== "全部" && p.category !== state.cat) return false;
+      if (!q) return true;
+      const hay = [p.name, p.area, p.kind, p.category, p.desc, (p.tags || []).join(" ")]
+        .join(" ").toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+    if (state.sort === "rating") {
+      list.sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name, "zh-Hans-CN"));
+    } else if (state.sort === "area") {
+      list.sort((a, b) => a.area.localeCompare(b.area, "zh-Hans-CN") || (b.rating || 0) - (a.rating || 0));
+    } else {
+      list.sort((a, b) => a.name.localeCompare(b.name, "zh-Hans-CN"));
+    }
+    return list;
+  }
+
+  /* ---------------- 标记与自定义聚合 ---------------- */
+  const CLUSTER_GRID = 58;
+
+  // 创建所有单独地点标记（后续按聚合结果显示/隐藏）
+  function createPoiMarkers() {
+    markers.clear();
+    POIS.forEach((p) => {
+      const meta = CAT_META[p.category] || CAT_META["景点"];
+      const el = document.createElement("div");
+      el.className = "poi-pin";
+      el.dataset.poiId = p.id;
+      el.style.setProperty("--c", meta.color);
+      el.innerHTML = `<img src="${poiIcon(p)}" alt="">`;
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        lastMarkerClick = Date.now();
+        selectPoi(p.id, true);
+      });
+      const marker = new AMap.Marker({
+        position: [p.lng, p.lat],
+        content: el,
+        anchor: "center",
+        zIndex: 100,
+        map: null
+      });
+      marker.__sjzEl = el;
+      marker.__sjzItem = p;
+      markers.set(p.id, marker);
+    });
+  }
+
+  function clearClusterMarkers() {
+    clusterMarkers.forEach((m) => {
+      try { m.setMap(null); } catch (e) { /* ignore */ }
+    });
+    clusterMarkers = [];
+  }
+
+  function addClusterMarker(members) {
+    const count = members.length;
+    const lng = members.reduce((sum, p) => sum + p.lng, 0) / count;
+    const lat = members.reduce((sum, p) => sum + p.lat, 0) / count;
+    const size = count < 5 ? 36 : count < 10 ? 42 : 50;
+    const div = document.createElement("div");
+    div.className = "cluster-marker";
+    div.dataset.ids = members.map((p) => p.id).join(",");
+    div.style.width = size + "px";
+    div.style.height = size + "px";
+    div.innerHTML = `<img src="img/icons/cluster.png" alt=""><span class="cluster-count">` +
+      (count >= 1000 ? (count / 1000).toFixed(1) + "k" : String(count)) + `</span>`;
+    div.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      lastMarkerClick = Date.now();
+      zoomToCluster(members);
+    });
+    const marker = new AMap.Marker({
+      position: [lng, lat],
+      content: div,
+      anchor: "center",
+      zIndex: 90,
+      map: map
+    });
+    marker.__sjzMembers = members;
+    clusterMarkers.push(marker);
+  }
+
+  // 按当前缩放把地点投影到屏幕网格：格内 ≥2 合并为聚合点，否则单独显示。
+  // 聚合点的成员由我们自己计算，所以点击时能拿到完整、准确的成员列表。
+  function renderClusters() {
+    if (!map) return;
+    clearClusterMarkers();
+    const list = getFiltered();
+    const visibleIds = new Set(list.map((p) => p.id));
+    markers.forEach((m, pid) => {
+      if (!visibleIds.has(pid)) {
+        try { m.setMap(null); } catch (e) { /* ignore */ }
+      }
+    });
+    const expanded = new Set(state.expandedIds || []);
+    const groups = new Map();
+    const singles = [];
+    list.forEach((p) => {
+      if (expanded.has(p.id)) { singles.push(p); return; }
+      let px = null;
+      try { px = map.lngLatToContainer(new AMap.LngLat(p.lng, p.lat)); } catch (e) { px = null; }
+      if (!px) { singles.push(p); return; }
+      const key = Math.floor(px.x / CLUSTER_GRID) + "," + Math.floor(px.y / CLUSTER_GRID);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    });
+    groups.forEach((arr) => {
+      if (arr.length === 1) singles.push(arr[0]);
+      else addClusterMarker(arr);
+    });
+    // 先隐藏不是单独显示的点，再把单独点挂上地图
+    const singleIds = new Set(singles.map((p) => p.id));
+    markers.forEach((m, pid) => {
+      if (!singleIds.has(pid)) {
+        try { m.setMap(null); } catch (e) { /* ignore */ }
+      }
+    });
+    singles.forEach((p) => {
+      const m = markers.get(p.id);
+      if (m) {
+        m.setMap(map);
+        m.setzIndex(p.id === state.activeId ? 300 : 100);
+      }
+    });
+  }
+
+  // 点击聚合点：把该聚合点包含的全部地点都放进屏幕（带边距），并强制它们单独显示。
+  function zoomToCluster(members) {
+    if (!map || !members || members.length < 2) return;
+    let minLng = 999, maxLng = -999, minLat = 999, maxLat = -999;
+    members.forEach((p) => {
+      minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
+      minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+    });
+    const spanLng = Math.max(0.0006, maxLng - minLng);
+    const spanLat = Math.max(0.0006, maxLat - minLat);
+    let size;
+    try { size = map.getSize(); } catch (e) { size = { getWidth: () => 858, getHeight: () => 743 }; }
+    const padX = 96, padY = 90; // 40px 标记 + 预留安全边距
+    const w = Math.max(200, size.getWidth() - padX * 2);
+    const h = Math.max(160, size.getHeight() - padY * 2);
+    const latMid = ((minLat + maxLat) / 2) * Math.PI / 180;
+    const zLon = Math.log2((360 * w) / (256 * spanLng));
+    const zLat = Math.log2((360 * h * Math.cos(latMid)) / (256 * spanLat));
+    let target = Math.min(18, zLon, zLat);
+    target = Math.min(18, Math.max(target, map.getZoom() + 0.4));
+    // 目标级别下强制这些成员不参与聚合，直到缩回较远的级别
+    state.expandedIds = members.map((p) => p.id);
+    state.expandedZoom = target;
+    map.setZoomAndCenter(target, [(minLng + maxLng) / 2, (minLat + maxLat) / 2], true);
+    renderClusters();
+    setTimeout(renderClusters, 80);
+  }
+
+  function initMap() {
+    map = new AMap.Map("map", {
+      viewMode: "2D",
+      zoom: 9.5,
+      center: [114.502, 38.099],
+      zooms: [8.6, 18],
+      mapStyle: "amap://styles/whitesmoke",
+      resizeEnable: true,
+      features: ["bg", "road", "building", "point"]
+    });
+
+    // 1) 限制拖动范围：只能拖到石家庄市外包框内
+    try {
+      map.setLimitBounds(new AMap.Bounds(
+        [CITY_BOUNDS.sw[0], CITY_BOUNDS.sw[1]],
+        [CITY_BOUNDS.ne[0], CITY_BOUNDS.ne[1]]
+      ));
+    } catch (e) { /* ignore */ }
+
+    // 2) 行政区遮罩：世界范围大矩形挖去石家庄边界，只留石家庄
+    buildCityMask();
+
+    // 兜底：即使外部调用 setCenter 把中心设到市外，也拉回石家庄范围
+    map.on("moveend", () => {
+      try {
+        const c = map.getCenter();
+        const lng = typeof c.getLng === "function" ? c.getLng() : c.lng;
+        const lat = typeof c.getLat === "function" ? c.getLat() : c.lat;
+        const cl = Math.min(CITY_BOUNDS.ne[0], Math.max(CITY_BOUNDS.sw[0], lng));
+        const ct = Math.min(CITY_BOUNDS.ne[1], Math.max(CITY_BOUNDS.sw[1], lat));
+        if (Math.abs(cl - lng) > 1e-6 || Math.abs(ct - lat) > 1e-6) {
+          map.setCenter([cl, ct]);
+        }
+      } catch (e) { /* ignore */ }
+    });
+
+    // 3) 根据地图尺寸动态计算最小缩放，保证缩到最小时视野不超出石家庄
+    updateMinZoom();
+    setTimeout(() => { updateMinZoom(); fitCity(); }, 260);
+
+    infoWindow = new AMap.InfoWindow({
+      isCustom: true,
+      offset: new AMap.Pixel(0, -18),
+      closeWhenClickMap: true,
+      autoMove: false
+    });
+
+    map.on("click", () => {
+      if (Date.now() - lastMarkerClick < 260) return;
+      clearActive();
+    });
+
+    // 自建聚合：成员由我们计算，点击聚合点时能拿到完整成员并全部放进屏幕
+    createPoiMarkers();
+    let clusterRenderTimer = null;
+    const scheduleClusters = () => {
+      clearTimeout(clusterRenderTimer);
+      clusterRenderTimer = setTimeout(() => {
+        try {
+          if (state.expandedZoom && map.getZoom() < state.expandedZoom - 0.6) {
+            state.expandedIds = [];
+            state.expandedZoom = 0;
+          }
+        } catch (e) { /* ignore */ }
+        renderClusters();
+      }, 90);
+    };
+    map.on("zoomend", scheduleClusters);
+    map.on("moveend", scheduleClusters);
+    renderClusters();
+
+    // 自定义控件
+    $("zoomIn").addEventListener("click", () => map.zoomIn());
+    $("zoomOut").addEventListener("click", () => map.zoomOut());
+    $("fitAll").addEventListener("click", fitCity);
+  }
+
+  function buildCityMask() {
+    if (!CITY_BOUNDARY.length) return;
+    try {
+      const outer = [[-360, 90], [-360, -90], [360, -90], [360, 90]];
+      const mask = new AMap.Polygon({
+        path: [[outer, CITY_BOUNDARY]],
+        fillColor: "#f1f5f9",
+        fillOpacity: 1,
+        strokeColor: "#f1f5f9",
+        strokeWeight: 0,
+        zIndex: 20,
+        bubble: true,
+        cursor: "default"
+      });
+      mask.setMap(map);
+
+      const outline = new AMap.Polygon({
+        path: CITY_BOUNDARY,
+        fillOpacity: 0,
+        strokeColor: "#a5b4fc",
+        strokeWeight: 2,
+        strokeOpacity: 1,
+        zIndex: 21,
+        bubble: true
+      });
+      outline.setMap(map);
+    } catch (e) { /* ignore */ }
+  }
+
+  // 最小缩放：保证当前视口不超出石家庄外包框（防止缩得太小看到外地）
+  function updateMinZoom() {
+    if (!map || !map.getSize) return;
+    try {
+      const size = map.getSize();
+      const w = Math.max(1, size.getWidth());
+      const h = Math.max(1, size.getHeight());
+      const lonSpan = CITY_BOUNDS.ne[0] - CITY_BOUNDS.sw[0];
+      const latSpan = CITY_BOUNDS.ne[1] - CITY_BOUNDS.sw[1];
+      const latMid = ((CITY_BOUNDS.ne[1] + CITY_BOUNDS.sw[1]) / 2) * Math.PI / 180;
+      const zLon = Math.log2((360 * w) / (256 * lonSpan));
+      const zLat = Math.log2((360 * h * Math.cos(latMid)) / (256 * latSpan));
+      // 比刚好装下市域的级别再缩小 0.5 级，四周留出纸色边（富余）
+      const minZ = Math.floor((Math.max(zLon, zLat) - 0.5) * 20) / 20;
+      if (map.setZooms) map.setZooms([Math.max(2, minZ), 18]);
+      if (map.getZoom() < minZ) map.setZoom(minZ);
+    } catch (e) { /* ignore */ }
+  }
+
+  function fitCity() {
+    try {
+      map.setBounds(new AMap.Bounds(
+        [CITY_BOUNDS.sw[0], CITY_BOUNDS.sw[1]],
+        [CITY_BOUNDS.ne[0], CITY_BOUNDS.ne[1]]
+      ), true, [46, 46, 46, 46]);
+    } catch (e) { /* ignore */ }
+    // 立即调整视野后刷新聚合
+    setTimeout(() => { updateMinZoom(); renderClusters(); }, 120);
+  }
+
+  /* ---------------- 列表 ---------------- */
+  function renderChips() {
+    const counts = { "全部": POIS.length };
+    CATS.forEach((c) => { counts[c] = POIS.filter((p) => p.category === c).length; });
+    const mk = (c) => {
+      const mark = c === "全部"
+        ? `<i style="--dot:#6366f1"></i>`
+        : `<img class="chip-icon" src="${CAT_META[c].icon}" alt="">`;
+      return `<span class="chip ${state.cat === c ? "active" : ""}" data-cat="${c}">
+        ${mark}${c}<b>${counts[c]}</b></span>`;
+    };
+    // 「全部」单独一行，景点 / 商圈 / 交通 放第二行
+    $("catChips").innerHTML =
+      `<div class="chip-row" data-row="all">${mk("全部")}</div>` +
+      `<div class="chip-row" data-row="cats">${CATS.map(mk).join("")}</div>`;
+  }
+
+  function renderList() {
+    const list = getFiltered();
+    const box = $("poiList");
+    $("listCount").textContent = "共 " + list.length + " 个地点";
+    if (!list.length) {
+      box.innerHTML = `<div class="empty-state"><b>空</b>没有找到匹配的地点<br>换个关键词或分类试试</div>`;
+      return;
+    }
+    box.innerHTML = list.map((p) => {
+      const m = CAT_META[p.category] || CAT_META["景点"];
+      const inRoute = state.routeIds.indexOf(p.id) !== -1;
+      const rating = p.rating ? `<span class="star">★ ${p.rating}</span>` : "";
+      const tags = (p.tags || []).slice(0, 2).map((t) => `<span>${esc(t)}</span>`).join("");
+      const photo = poiPhoto(p);
+      const cardIntro = p.baike ? (p.baike.desc || p.baike.abstract || p.desc) : "";
+      const extra = p.baike
+        ? `<div class="card-intro">${esc(trimText(cardIntro, 62))}</div>`
+        : `<div class="card-tags">${tags}</div>`;
+      return `<article class="poi-card ${state.activeId === p.id ? "active" : ""}" data-id="${p.id}">
+        <div class="card-cover ${photo ? "photo" : ""}"><img src="${esc(photo || poiIcon(p))}" alt=""></div>
+        <div class="card-main">
+          <div class="card-name">${esc(p.name)}</div>
+          <div class="card-meta">
+            <span>${esc(p.area)}</span><span class="dot">·</span><span>${esc(p.kind)}</span>${rating}
+          </div>
+          ${extra}
+        </div>
+        <button class="card-add ${inRoute ? "in" : ""}" data-add="${p.id}"
+                title="${inRoute ? "已在路线中" : "加入路线"}">${inRoute ? "✓" : "+"}</button>
+      </article>`;
+    }).join("");
+  }
+
+  function renderLegend() {
+    const box = $("mapLegend");
+    const items = CATS.map((c) => {
+      const n = POIS.filter((p) => p.category === c).length;
+      return `<div class="lg-item"><img class="lg-icon" src="${CAT_META[c].icon}" alt="">${c}<em>${n}</em></div>`;
+    }).join("");
+    box.innerHTML = `<div class="lg-title">图例</div>${items}`;
+  }
+
+  /* ---------------- 选中与弹窗 ---------------- */
+  function refreshActiveUI() {
+    document.querySelectorAll(".poi-card").forEach((c) => {
+      c.classList.toggle("active", c.dataset.id === state.activeId);
+    });
+    markers.forEach((mk, pid) => {
+      const el = mk.__sjzEl;
+      if (el) el.classList.toggle("active", pid === state.activeId);
+      mk.setzIndex(pid === state.activeId ? 300 : 100);
+    });
+  }
+
+  function clearActive() {
+    if (state.activeId == null) {
+      if (infoWindow) infoWindow.close();
+      return;
+    }
+    state.activeId = null;
+    refreshActiveUI();
+    if (infoWindow) infoWindow.close();
+  }
+
+  function infoHtml(p) {
+    const m = CAT_META[p.category] || CAT_META["景点"];
+    const inRoute = state.routeIds.indexOf(p.id) !== -1;
+    const rating = p.rating ? `<span class="star">★ ${p.rating}</span>` : "";
+    const tags = (p.tags || []).map((t) => `<span>${esc(t)}</span>`).join("");
+    const photo = poiPhoto(p);
+    const intro = p.baike && p.baike.abstract ? trimText(p.baike.abstract, 80) : p.desc;
+    const fromAmap = p.baike && p.baike.source === "高德地图";
+    const baikeLink = p.baike && p.baike.url
+      ? `<a class="info-baike" href="${esc(p.baike.url)}" target="_blank" rel="noopener" title="${fromAmap ? "在高德地图查看地点" : "在百度百科查看词条"}">${fromAmap ? "高德 ↗" : "百科 ↗"}</a>`
+      : "";
+    const addr = p.address
+      ? `<div class="info-addr">地址：${esc(p.address)}${p.tel ? " · 电话：" + esc(p.tel) : ""}</div>`
+      : "";
+    return `<div class="info-card" style="--c:${m.color};--c2:${m.dark}">
+      <div class="info-cover ${photo ? "photo" : ""}">
+        ${photo ? `<img class="info-photo" src="${esc(photo)}" alt="">` : ""}
+        <span class="cat-badge">${esc(p.category)} · ${esc(p.kind)}</span>
+        <span class="info-icon"><img src="${poiIcon(p)}" alt=""></span>
+        <h3>${esc(p.name)}</h3>
+        <button class="info-close" data-info-close title="关闭">×</button>
+      </div>
+      <div class="info-body">
+        <div class="info-meta"><span>${esc(p.area)}</span>${rating}${p.open ? `<span>${esc(p.open)}</span>` : ""}${baikeLink}</div>
+        <p class="info-desc">${esc(intro)}</p>
+        <div class="info-tags">${tags}</div>
+        <div class="info-actions">
+          <button class="info-add ${inRoute ? "in" : ""}" data-info-add="${p.id}">${inRoute ? "✓ 已在路线中" : "＋ 加入路线"}</button>
+          <button class="info-start" data-info-start="${p.id}">设为出发点</button>
+        </div>
+        ${addr}
+      </div>
+    </div>`;
+  }
+
+  function openInfo(p) {
+    if (!infoWindow || !map) return;
+    infoWindow.setContent(infoHtml(p));
+    infoWindow.open(map, [p.lng, p.lat]);
+  }
+
+  function selectPoi(id, fromMap) {
+    const p = byId.get(id);
+    if (!p) return;
+    state.activeId = id;
+    refreshActiveUI();
+    clearTimeout(infoTimer);
+    if (!fromMap) {
+      // 放大到聚合最大级别以上，保证被选中的点单独显示
+      const zoom = Math.max(map.getZoom(), 16);
+      // 把标记放到地图高度约 62% 处，给上方较高的百科信息卡留出空间
+      let centerLat = p.lat;
+      try {
+        const size = map.getSize();
+        const latRad = (p.lat * Math.PI) / 180;
+        const mpp = (156543.03392 * Math.cos(latRad)) / Math.pow(2, zoom);
+        const dy = Math.max(60, size.getHeight() * 0.12);
+        centerLat = p.lat + (dy * mpp) / 110540;
+      } catch (e) { /* ignore */ }
+      map.setZoomAndCenter(zoom, [p.lng, centerLat]);
+      // 等缩放动画结束再开信息窗，避免高德 autoMove 与动画打架
+      infoTimer = setTimeout(() => openInfo(p), 420);
+    } else {
+      openInfo(p);
+    }
+    const card = document.querySelector(`.poi-card[data-id="${id}"]`);
+    if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  /* ---------------- 路线与全程估计 ---------------- */
+  const MODE_META = {
+    walk: { label: "步行", color: "#10b981" },
+    ride: { label: "骑行", color: "#f59e0b" },
+    drive: { label: "驾车", color: "#6366f1" },
+    transit: { label: "公共交通", color: "#ec4899" }
+  };
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function fmtHM(d) { return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+  function fmtDate(d) { return (d.getMonth() + 1) + "月" + d.getDate() + "日"; }
+  function addMinutes(d, m) { return new Date(d.getTime() + m * 60000); }
+  function toLocalInputValue(d) {
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+      "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function getStartDate() {
+    const v = $("startTime").value;
+    const d = v ? new Date(v) : new Date();
+    return isNaN(d.getTime()) ? new Date() : d;
+  }
+  function getDuration(id) {
+    const el = document.querySelector(`.dur-input[data-dur="${id}"]`);
+    let v = el ? parseInt(el.value, 10) : NaN;
+    if (isNaN(v)) v = state.durations[id] != null ? state.durations[id] : 60;
+    return Math.max(0, Math.min(1440, v));
+  }
+
+  function initStartControls() {
+    const dl = $("startOptions");
+    dl.innerHTML = POIS.map((p) => `<option value="${esc(p.name)}"></option>`).join("");
+    const t = $("startTime");
+    if (!t.value) t.value = toLocalInputValue(new Date());
+    const si = $("startInput");
+    if (!si.value) si.value = "石家庄站";
+    document.querySelectorAll(".mode-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === state.mode);
+    });
+  }
+
+  function resolvePoiByName(text) {
+    const t = String(text || "").trim().replace(/\s+/g, "");
+    if (!t) return null;
+    for (const p of POIS) {
+      if (p.name.replace(/\s+/g, "") === t) {
+        return { name: p.name, lng: p.lng, lat: p.lat, id: p.id };
+      }
+    }
+    return null;
+  }
+
+  function resolvePlace(text) {
+    return new Promise((resolve, reject) => {
+      if (!window.AMap || !AMap.PlaceSearch) { reject(new Error("no PlaceSearch")); return; }
+      const timer = setTimeout(() => reject(new Error("timeout")), 12000);
+      try {
+        const ps = new AMap.PlaceSearch({ city: "石家庄", citylimit: true });
+        ps.search(text, (status, result) => {
+          clearTimeout(timer);
+          if (status === "complete" && result && result.poiList && result.poiList.pois && result.poiList.pois.length) {
+            const p = result.poiList.pois[0];
+            const lng = p.location.getLng ? p.location.getLng() : p.location[0];
+            const lat = p.location.getLat ? p.location.getLat() : p.location[1];
+            resolve({ name: p.name, lng, lat, id: null });
+          } else {
+            reject(new Error(status || "no_data"));
+          }
+        });
+      } catch (e) {
+        clearTimeout(timer);
+        reject(e);
+      }
+    });
+  }
+
+  async function resolveStart() {
+    const text = $("startInput").value.trim();
+    if (!text) throw new Error("empty");
+    const hit = resolvePoiByName(text);
+    if (hit) return hit;
+    const place = await resolvePlace(text);
+    $("startInput").value = place.name;
+    return place;
+  }
+
+  function collectPath(list) {
+    const out = [];
+    (list || []).forEach((seg) => {
+      const path = seg.path || [];
+      for (let i = 0; i < path.length; i++) {
+        const pt = path[i];
+        const lng = pt.getLng ? pt.getLng() : pt[0];
+        const lat = pt.getLat ? pt.getLat() : pt[1];
+        out.push([lng, lat]);
+      }
+    });
+    return out;
+  }
+
+  // 公共交通（优先地铁）：高德 Transfer 返回公交+地铁组合方案；在多方案中优先选地铁（轨道）里程最长的，
+  // 其次公交段最少、总用时最短（实测 railway_distance 常为 0，所以直接按 segments 的 transit_mode 判断）
+  function transitScore(plan) {
+    let sub = 0, bus = 0;
+    (plan.segments || []).forEach((sg) => {
+      const m = String(sg.transit_mode || "").toUpperCase();
+      if (m === "SUBWAY" || m === "RAILWAY") sub += Number(sg.distance || 1);
+      else if (m === "BUS") bus += 1;
+    });
+    return { sub, bus };
+  }
+
+  function pickTransferPlan(plans) {
+    let best = plans[0];
+    let bestScore = transitScore(best);
+    for (let i = 1; i < plans.length; i++) {
+      const p = plans[i];
+      const sc = transitScore(p);
+      if (sc.sub > bestScore.sub ||
+          (sc.sub === bestScore.sub && sc.bus < bestScore.bus) ||
+          (sc.sub === bestScore.sub && sc.bus === bestScore.bus && p.time < best.time)) {
+        best = p;
+        bestScore = sc;
+      }
+    }
+    return best;
+  }
+
+  function planLeg(mode, from, to) {
+    return new Promise((resolve, reject) => {
+      if (!window.AMap) { reject(new Error("no amap")); return; }
+      const A = new AMap.LngLat(from.lng, from.lat);
+      const B = new AMap.LngLat(to.lng, to.lat);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; reject(new Error("timeout")); }
+      }, 12000);
+      const done = (ok, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ok ? resolve(val) : reject(new Error(val || "no_data"));
+      };
+      try {
+        let svc;
+        if (mode === "walk") {
+          svc = new AMap.Walking({});
+          legServices.push(svc);
+          svc.search(A, B, (s, r) => {
+            if (s === "complete" && r.routes && r.routes[0]) {
+              const ro = r.routes[0];
+              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.steps) });
+            } else done(false, s);
+          });
+        } else if (mode === "ride") {
+          svc = new AMap.Riding({});
+          legServices.push(svc);
+          svc.search(A, B, (s, r) => {
+            if (s === "complete" && r.routes && r.routes[0]) {
+              const ro = r.routes[0];
+              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.rides || ro.steps) });
+            } else done(false, s);
+          });
+        } else if (mode === "drive") {
+          svc = new AMap.Driving({ policy: AMap.DrivingPolicy ? AMap.DrivingPolicy.LEAST_TIME : 0 });
+          legServices.push(svc);
+          svc.search(A, B, (s, r) => {
+            if (s === "complete" && r.routes && r.routes[0]) {
+              const ro = r.routes[0];
+              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.steps) });
+            } else done(false, s);
+          });
+        } else {
+          svc = new AMap.Transfer({ city: "石家庄" });
+          legServices.push(svc);
+          svc.search(A, B, (s, r) => {
+            if (s === "complete" && r.plans && r.plans.length) {
+              const plan = pickTransferPlan(r.plans);
+              const segs = [];
+              let walkDist = 0;
+              (plan.segments || []).forEach((sg) => {
+                const t = sg.transit || {};
+                const mode = String(sg.transit_mode || "").toUpperCase();
+                const ins = String(sg.instruction || "");
+                if (!mode || mode === "WALK") {
+                  walkDist += Number(sg.distance || 0);
+                  return;
+                }
+                let line = "";
+                if (mode === "SUBWAY" || mode === "RAILWAY") {
+                  const mm = ins.match(/乘坐轨道交通([^\(（]+)/) || ins.match(/乘坐地铁([^\(（]+)/) || ins.match(/乘坐([^\(（]+)/);
+                  line = mm ? mm[1].trim() : "";
+                  if (line && !/^地铁/.test(line)) line = "地铁" + line;
+                } else if (mode === "BUS") {
+                  const mm = ins.match(/乘坐([^\(（]+)/);
+                  line = mm ? "公交" + mm[1].trim() : "公交";
+                } else {
+                  line = ins.replace(/^乘坐/, "").split("(")[0].trim() || mode;
+                }
+                segs.push({
+                  mode,
+                  line,
+                  on: (t.on_station && (t.on_station.name || t.on_station)) || "",
+                  off: (t.off_station && (t.off_station.name || t.off_station)) || "",
+                  via: t.via_num != null ? t.via_num : (sg.via_num != null ? sg.via_num : null),
+                  dist: sg.distance || 0,
+                  instruction: ins
+                });
+              });
+              done(true, {
+                time: plan.time, dist: plan.distance, path: collectPath([plan]),
+                cost: plan.cost, transit: segs, walkDist: walkDist
+              });
+            } else done(false, s);
+          });
+        }
+      } catch (e) {
+        done(false, String(e));
+      }
+    });
+  }
+
+  function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+  // 某程失败时自动重试（最多 3 次，逐次退避），避免偶发 no_data / 超时 / QPS 限流导致缺程
+  async function planLegWithRetry(mode, from, to) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await planLeg(mode, from, to);
+      } catch (err) {
+        lastErr = err;
+        console.warn("[route] leg failed:", mode, (from && (from.name || from.id)) || "", "->",
+          (to && (to.name || to.id)) || "", "attempt", attempt, err && err.message);
+        if (attempt < 3) await sleep(500 * attempt + Math.floor(Math.random() * 300));
+      }
+    }
+    throw lastErr || new Error("failed");
+  }
+
+  function fallbackLeg(mode, from, to) {
+    const km = haversine(from, to);
+    const speeds = { walk: 4.8, ride: 15, drive: 35, transit: 22 };
+    let min = Math.max(1, Math.round((km / (speeds[mode] || 35)) * 60));
+    if (mode === "transit") min += 6;
+    return {
+      time: min * 60,
+      dist: km * 1000,
+      path: [[from.lng, from.lat], [to.lng, to.lat]],
+      fallback: true
+    };
+  }
+
+  function drawRouteLine(path, mode, dashed) {
+    if (!path || path.length < 2 || !map) return;
+    try {
+      const meta = MODE_META[mode] || MODE_META.drive;
+      const line = new AMap.Polyline({
+        path: path,
+        map: map,
+        strokeColor: meta.color,
+        strokeWeight: 6,
+        strokeOpacity: 0.9,
+        strokeStyle: dashed ? "dashed" : "solid",
+        lineJoin: "round",
+        lineCap: "round",
+        zIndex: 70
+      });
+      routeLines.push(line);
+    } catch (e) { /* ignore */ }
+  }
+
+  function clearRouteOverlay() {
+    routeLines.forEach((line) => {
+      try { line.setMap(null); } catch (e) { /* ignore */ }
+    });
+    routeLines = [];
+  }
+
+  function fitRouteBounds(points) {
+    if (!map || !points || points.length < 2) return;
+    try {
+      let minLng = 999, maxLng = -999, minLat = 999, maxLat = -999;
+      points.forEach((p) => {
+        minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng);
+        minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat);
+      });
+      const dx = Math.max(0.004, (maxLng - minLng) * 0.08);
+      const dy = Math.max(0.004, (maxLat - minLat) * 0.08);
+      map.setBounds(new AMap.Bounds(
+        [minLng - dx, minLat - dy], [maxLng + dx, maxLat + dy]
+      ), false, [70, 60, 50, 50], 15);
+    } catch (e) { /* ignore */ }
+  }
+
+  function renderPresets() {
+    $("presetRow").innerHTML = PRESETS.map((pr) => {
+      const active = state.routeIds.length === pr.ids.length &&
+        state.routeIds.every((id, i) => id === pr.ids[i]);
+      return `<button class="preset ${active ? "active" : ""}" data-preset="${pr.id}" title="${esc(pr.note)}">${esc(pr.name)}</button>`;
+    }).join("");
+  }
+
+  function renderRoute() {
+    const box = $("routeStops");
+    if (!state.routeIds.length) {
+      box.innerHTML = `<div class="empty">从左侧地点点「+」加入路线，或直接选择上方推荐路线。</div>`;
+    } else {
+      box.innerHTML = state.routeIds.map((id, i) => {
+        const p = byId.get(id);
+        if (!p) return "";
+        const dur = state.durations[id] != null ? state.durations[id] : 60;
+        return `<div class="stop">
+          <span class="num">${i + 1}</span>
+          <span class="nm">${esc(p.name)}</span>
+          <span class="dur-wrap" title="游览时间（分钟）">
+            <input class="dur-input" type="number" min="0" max="1440" step="5" value="${dur}" data-dur="${p.id}">
+            <span class="dur-unit">分钟</span>
+          </span>
+          <button class="rm" data-rm="${p.id}" title="移除">×</button>
+        </div>`;
+      }).join("");
+    }
+    renderPresets();
+    // 同步卡片上的 + / ✓
+    document.querySelectorAll(".card-add").forEach((b) => {
+      const on = state.routeIds.indexOf(b.dataset.add) !== -1;
+      b.classList.toggle("in", on);
+      b.textContent = on ? "✓" : "+";
+      b.title = on ? "已在路线中" : "加入路线";
+    });
+    // 若信息窗开着，刷新按钮状态
+    if (state.activeId && infoWindow) {
+      const p = byId.get(state.activeId);
+      try {
+        if (p && infoWindow.getIsOpen && infoWindow.getIsOpen()) {
+          infoWindow.setContent(infoHtml(p));
+        }
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function invalidatePlan(hint) {
+    state.lastPlan = null;
+    clearRouteOverlay();
+    renderItinerary(hint);
+  }
+
+  function addRoute(id) {
+    if (!byId.has(id)) return;
+    if (state.routeIds.indexOf(id) !== -1) {
+      toast("已经在路线里了");
+      return;
+    }
+    state.routeIds.push(id);
+    if (state.durations[id] == null) state.durations[id] = 60;
+    renderRoute();
+    if (state.lastPlan) invalidatePlan("路线已更改，点击「开始规划」更新全程估计。");
+    toast("已加入路线：" + byId.get(id).name);
+  }
+
+  function removeRoute(id) {
+    state.routeIds = state.routeIds.filter((x) => x !== id);
+    renderRoute();
+    if (state.lastPlan) invalidatePlan("路线已更改，点击「开始规划」更新全程估计。");
+    else clearRouteOverlay();
+  }
+
+  function clearRoute() {
+    state.routeIds = [];
+    clearRouteOverlay();
+    renderRoute();
+    state.lastPlan = null;
+    renderItinerary();
+  }
+
+  function applyPreset(pid) {
+    const pr = PRESETS.find((x) => x.id === pid);
+    if (!pr) return;
+    state.routeIds = pr.ids.filter((id) => byId.has(id));
+    state.routeIds.forEach((id) => { if (state.durations[id] == null) state.durations[id] = 60; });
+    state.lastPlan = null;
+    clearRouteOverlay();
+    renderRoute();
+    planRoute();
+  }
+
+  async function autoSortStops() {
+    if (state.planning) return;
+    const stops = state.routeIds.map((id) => byId.get(id)).filter(Boolean);
+    if (stops.length < 2) {
+      toast("至少选择 2 个地点再排序");
+      return;
+    }
+    let start;
+    try {
+      start = await resolveStart();
+    } catch (e) {
+      toast("请先填写有效的出发点");
+      return;
+    }
+    // 最近邻排序：从出发点出发，每次选直线距离最近的下一站
+    const remaining = stops.slice();
+    const ordered = [];
+    let cur = { lng: start.lng, lat: start.lat };
+    let total = 0;
+    while (remaining.length) {
+      let bi = 0, bd = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = haversine(cur, remaining[i]);
+        if (d < bd - 1e-9) { bd = d; bi = i; }
+      }
+      const next = remaining.splice(bi, 1)[0];
+      ordered.push(next);
+      total += bd;
+      cur = { lng: next.lng, lat: next.lat };
+    }
+    const hadPlan = !!state.lastPlan;
+    const changed = ordered.some((p, i) => p.id !== state.routeIds[i]);
+    state.routeIds = ordered.map((p) => p.id);
+    state.lastPlan = null;
+    clearRouteOverlay();
+    renderRoute();
+    if (changed) toast("已按最短距离排序 · 直线合计 " + total.toFixed(1) + " km");
+    else toast("当前顺序已是最短距离顺序 · 直线合计 " + total.toFixed(1) + " km");
+    // 如果原来已有全程估计，排序后自动重新规划
+    if (hadPlan) planRoute();
+  }
+
+  async function planRoute() {
+    if (state.planning) return;
+    const stops = state.routeIds.map((id) => byId.get(id)).filter(Boolean);
+    if (!stops.length) { toast("请先在左侧地点点「+」加入路线"); return; }
+    if (!window.AMap || !AMap.Walking) { toast("路线规划插件未加载"); return; }
+    const startText = $("startInput").value.trim();
+    if (!startText) { toast("请选择或输入出发点"); return; }
+    const mode = state.mode;
+    const planBtn = $("planBtn");
+    state.planning = true;
+    planBtn.disabled = true;
+    planBtn.textContent = "规划中…";
+    $("routeSummary").innerHTML = `<span class="muted">正在规划行程…</span>`;
+    $("estimateList").innerHTML = `<div class="estimate-empty">正在计算每一程交通时间…</div>`;
+    try {
+      let start;
+      try {
+        start = await resolveStart();
+      } catch (err) {
+        toast("找不到出发点：" + startText);
+        throw err;
+      }
+      clearRouteOverlay();
+      legServices = [];
+      const legs = [];
+      let failed = 0;
+      const modeLabel = (MODE_META[mode] || MODE_META.drive).label;
+      for (let i = 0; i < stops.length; i++) {
+        const from = i === 0 ? start : stops[i - 1];
+        const to = stops[i];
+        // 让用户看到当前进度（多程时不会以为卡住）
+        const prog = "正在规划第 " + (i + 1) + " / " + stops.length + " 程（" + modeLabel + "）…";
+        $("routeSummary").innerHTML = `<span class="muted">${prog}</span>`;
+        $("estimateList").innerHTML = `<div class="estimate-empty">${prog}</div>`;
+        let leg;
+        if (i > 0) await sleep(350); // 程间留一点间隔，降低连续请求触发限流的概率
+        try {
+          leg = await planLegWithRetry(mode, from, to);
+        } catch (err) {
+          leg = fallbackLeg(mode, from, to);
+          leg.error = (err && err.message) || "failed";
+          failed++;
+        }
+        legs.push(leg);
+        drawRouteLine(leg.path, mode, !!leg.fallback);
+      }
+      state.lastPlan = { startName: start.name, mode, stops, legs, failed };
+      renderItinerary();
+      fitRouteBounds([start].concat(stops));
+      if (failed) toast("有 " + failed + " 程重试后仍未获取到在线结果，已用直线估算（可再点开始规划重试）");
+      else toast("行程规划完成");
+    } catch (err) {
+      state.lastPlan = null;
+      renderItinerary("无法完成规划，请检查出发点后重试。");
+    } finally {
+      legServices = [];
+      state.planning = false;
+      planBtn.disabled = false;
+      planBtn.textContent = "开始规划";
+    }
+  }
+
+  function transitHtml(leg) {
+    if (!leg || !leg.transit || !leg.transit.length) return "";
+    const segs = leg.transit.map((t) => {
+      const isSub = /地铁|轨道/.test(t.line || "") || t.mode === "SUBWAY" || t.mode === "RAILWAY";
+      const cls = isSub ? "subway" : "bus";
+      const badge = t.line || (isSub ? "地铁" : "公交");
+      const via = (t.via != null && t.via !== "" && Number(t.via) > 0) ? `（${t.via} 站）` : "";
+      return `<div class="tr-seg"><span class="tr-line ${cls}">${esc(badge)}</span>` +
+        `<span class="tr-stations">${esc(t.on || "—")} → ${esc(t.off || "—")}${via}</span></div>`;
+    }).join("");
+    const walk = leg.walkDist
+      ? `<div class="tr-walk">步行接驳约 ${leg.walkDist >= 1000 ? (leg.walkDist / 1000).toFixed(1) + " km" : Math.round(leg.walkDist) + " 米"}</div>`
+      : "";
+    return `<div class="est-transit">${segs}${walk}</div>`;
+  }
+
+  function renderItinerary(hint) {
+    const box = $("estimateList");
+    const sum = $("routeSummary");
+    if (!box) return;
+    if (!state.lastPlan) {
+      if (sum) sum.innerHTML = "";
+      box.innerHTML = `<div class="estimate-empty">${esc(hint || "选择出行偏好、出发点与游览地点后，点击「开始规划」查看分步时间估计。")}</div>`;
+      return;
+    }
+    const lp = state.lastPlan;
+    const startDate = getStartDate();
+    let cur = new Date(startDate.getTime());
+    const modeLabel = (MODE_META[lp.mode] || MODE_META.drive).label;
+    let totalDist = 0;
+    const rows = [];
+    rows.push(`<div class="est-row depart">
+      <span class="est-time">${fmtHM(cur)}</span>
+      <span class="est-dot"></span>
+      <div class="est-main"><b>出发 · ${esc(lp.startName)}</b>
+        <div class="est-sub">${fmtDate(cur)} · ${modeLabel}</div></div>
+    </div>`);
+    for (let i = 0; i < lp.stops.length; i++) {
+      const stop = lp.stops[i];
+      const leg = lp.legs[i];
+      const mins = Math.max(1, Math.round(leg.time / 60));
+      const km = (leg.dist / 1000).toFixed(1);
+      totalDist += leg.dist;
+      cur = addMinutes(cur, mins);
+      const arriveDay = fmtDate(cur) === fmtDate(startDate) ? "" : fmtDate(cur) + " ";
+      rows.push(`<div class="est-row arrive">
+        <span class="est-time">${fmtHM(cur)}</span>
+        <span class="est-dot ${lp.mode}"></span>
+        <div class="est-main"><b>到达 · ${esc(stop.name)}</b>
+          <div class="est-sub">${arriveDay}第 ${i + 1} 程 · ${modeLabel} ${mins} 分钟 · ${km} km${leg.fallback ? " · 直线估算" : ""}</div>
+          ${transitHtml(leg)}</div>
+      </div>`);
+      const dur = getDuration(stop.id);
+      cur = addMinutes(cur, dur);
+      const stayDay = fmtDate(cur) === fmtDate(startDate) ? "" : fmtDate(cur) + " ";
+      rows.push(`<div class="est-row stay">
+        <span class="est-time">${fmtHM(cur)}</span>
+        <span class="est-dot stay"></span>
+        <div class="est-main"><b>离开 · ${esc(stop.name)}</b>
+          <div class="est-sub">${stayDay}游览 ${dur} 分钟</div></div>
+      </div>`);
+    }
+    const totalMin = Math.max(0, Math.round((cur.getTime() - startDate.getTime()) / 60000));
+    if (sum) {
+      const endDay = fmtDate(cur) === fmtDate(startDate) ? "" : " · 结束于 " + fmtDate(cur);
+      sum.innerHTML = `<b>${fmtHM(cur)} 结束</b> · 全程 ${fmtMinutes(totalMin)}<br>
+        <span class="muted">${fmtDate(startDate)} ${fmtHM(startDate)} 出发 · ${modeLabel} · ${lp.stops.length} 站 · 总里程 ${(totalDist / 1000).toFixed(1)} km${endDay}</span>`;
+    }
+    box.innerHTML = rows.join("");
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  function bindEvents() {
+    const listEl = $("poiList");
+    listEl.addEventListener("click", (e) => {
+      const add = e.target.closest(".card-add");
+      if (add) {
+        e.stopPropagation();
+        addRoute(add.dataset.add);
+        return;
+      }
+      const card = e.target.closest(".poi-card");
+      if (card) selectPoi(card.dataset.id, false);
+    });
+
+    $("catChips").addEventListener("click", (e) => {
+      const chip = e.target.closest(".chip");
+      if (!chip) return;
+      state.cat = chip.dataset.cat;
+      renderChips();
+      refreshFilter();
+    });
+
+    const search = $("searchInput");
+    search.addEventListener("input", () => {
+      state.q = search.value.trim();
+      $("searchClear").hidden = !state.q;
+      refreshFilter();
+    });
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { search.value = ""; state.q = ""; $("searchClear").hidden = true; refreshFilter(); }
+    });
+    $("searchClear").addEventListener("click", () => {
+      search.value = ""; state.q = ""; $("searchClear").hidden = true; refreshFilter(); search.focus();
+    });
+
+    $("sortSelect").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      renderList();
+    });
+
+    $("routeStops").addEventListener("click", (e) => {
+      const rm = e.target.closest(".rm");
+      if (rm) removeRoute(rm.dataset.rm);
+    });
+    // 游览时间修改（分钟）
+    $("routeStops").addEventListener("change", (e) => {
+      const inp = e.target.closest(".dur-input");
+      if (!inp) return;
+      let v = parseInt(inp.value, 10);
+      if (isNaN(v)) v = 60;
+      v = Math.max(0, Math.min(1440, v));
+      state.durations[inp.dataset.dur] = v;
+      inp.value = v;
+      if (state.lastPlan) renderItinerary();
+    });
+    $("presetRow").addEventListener("click", (e) => {
+      const pr = e.target.closest(".preset");
+      if (pr) applyPreset(pr.dataset.preset);
+    });
+    // 出行偏好
+    $("modeRow").addEventListener("click", (e) => {
+      const btn = e.target.closest(".mode-btn");
+      if (!btn) return;
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll(".mode-btn").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      if (state.lastPlan && !state.planning) planRoute();
+    });
+    // 出发点：从左侧地点选，或手动输入
+    $("startInput").addEventListener("change", () => {
+      if (state.lastPlan && !state.planning) planRoute();
+    });
+    // 出行时间
+    $("startTime").addEventListener("input", () => { if (state.lastPlan) renderItinerary(); });
+    $("startTime").addEventListener("change", () => { if (state.lastPlan) renderItinerary(); });
+
+    $("autoSortBtn").addEventListener("click", autoSortStops);
+    $("planBtn").addEventListener("click", planRoute);
+    $("clearRouteBtn").addEventListener("click", clearRoute);
+
+    document.addEventListener("click", (e) => {
+      const add = e.target.closest("[data-info-add]");
+      if (add) { addRoute(add.dataset.infoAdd); return; }
+      const setStart = e.target.closest("[data-info-start]");
+      if (setStart) {
+        const p = byId.get(setStart.dataset.infoStart);
+        if (p) {
+          $("startInput").value = p.name;
+          toast("出发点已设为：" + p.name);
+          if (state.lastPlan && !state.planning) planRoute();
+        }
+        return;
+      }
+      if (e.target.closest("[data-info-close]")) {
+        state.activeId = null;
+        refreshActiveUI();
+        if (infoWindow) infoWindow.close();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (map) {
+        try { map.resize(); } catch (e) { /* ignore */ }
+        setTimeout(updateMinZoom, 120);
+      }
+    });
+  }
+
+  function refreshFilter() {
+    const list = getFiltered();
+    renderList();
+    renderClusters();
+    if (state.activeId && !list.some((p) => p.id === state.activeId)) {
+      state.activeId = null;
+      if (infoWindow) infoWindow.close();
+    }
+    refreshActiveUI();
+  }
+
+  /* ---------------- 启动 ---------------- */
+  function boot() {
+    renderChips();
+    renderLegend();
+    renderList();
+    renderPresets();
+    renderRoute();
+    initStartControls();
+    renderItinerary();
+    if (!window.AMap) {
+      $("map").innerHTML = `<div style="display:flex;height:100%;align-items:center;justify-content:center;color:#8b816d;font-size:14px;line-height:2;text-align:center;">地图脚本加载失败<br>请检查网络，或刷新页面重试</div>`;
+    } else {
+      initMap();
+    }
+    bindEvents();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();

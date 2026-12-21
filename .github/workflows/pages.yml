@@ -1,0 +1,48 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate AMap config from repository secrets
+        env:
+          AMAP_JS_KEY: ${{ secrets.AMAP_JS_KEY }}
+          AMAP_SECURITY_JS_CODE: ${{ secrets.AMAP_SECURITY_JS_CODE }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          target = Path("js/config.js")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(
+              "window.SJZ_CONFIG = " + json.dumps({
+                  "amapJsKey": os.environ.get("AMAP_JS_KEY", ""),
+                  "amapSecurityJsCode": os.environ.get("AMAP_SECURITY_JS_CODE", ""),
+              }, ensure_ascii=False) + ";\n",
+              encoding="utf-8",
+          )
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4

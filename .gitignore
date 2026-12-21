@@ -1,0 +1,5 @@
+﻿# local scratch files
+*.log
+Thumbs.db
+.DS_Store
+js/config.js

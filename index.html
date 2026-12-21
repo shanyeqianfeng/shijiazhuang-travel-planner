@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>石家庄旅游出行规划 · WebGIS 课程设计</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- 高德 JS API 2.0：Key 与安全密钥放在 js/config.js（本地/部署环境生成，不提交到公开仓库） -->
+  <script src="js/config.js"></script>
+  <script>
+    (function () {
+      var cfg = window.SJZ_CONFIG || {};
+      window._AMapSecurityConfig = { securityJsCode: cfg.amapSecurityJsCode || "" };
+      var key = cfg.amapJsKey || "";
+      if (!key) { window.SJZ_AMAP_MISSING = true; return; }
+      document.write('<script src="https://webapi.amap.com/maps?v=2.0&key=' +
+        encodeURIComponent(key) +
+        '&plugin=AMap.Driving,AMap.Walking,AMap.Riding,AMap.Transfer,AMap.PlaceSearch"><\/script>');
+    })();
+  </script>
+</head>
+<body>
+  <!-- 顶部栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="seal">石</div>
+      <div class="brand-text">
+        <h1>石家庄旅游出行规划</h1>
+        <p>SHIJIAZHUANG TRAVEL PLANNING</p>
+      </div>
+    </div>
+    <div class="top-tag">WebGIS · 课程设计</div>
+  </header>
+
+  <!-- 主体三栏 -->
+  <main class="layout">
+    <!-- 左侧列表 -->
+    <aside class="panel left">
+      <div class="search-box">
+        <span class="s-icon">⌕</span>
+        <input id="searchInput" type="text" placeholder="搜索景点、商圈、交通…" autocomplete="off" />
+        <button id="searchClear" class="s-clear" title="清空" hidden>×</button>
+      </div>
+      <div class="chips" id="catChips"></div>
+      <div class="list-head">
+        <span id="listCount">共 25 个地点</span>
+        <select id="sortSelect" title="排序方式">
+          <option value="rating">评分优先</option>
+          <option value="name">名称排序</option>
+          <option value="area">按区县</option>
+        </select>
+      </div>
+      <div class="poi-list" id="poiList"></div>
+    </aside>
+
+    <!-- 中间地图 -->
+    <section class="map-wrap">
+      <div id="map"></div>
+      <div class="map-legend" id="mapLegend">
+        <div class="lg-title">图例</div>
+      </div>
+      <div class="map-ctrl">
+        <button id="zoomIn" title="放大">＋</button>
+        <button id="zoomOut" title="缩小">－</button>
+        <button id="fitAll" title="全城视野">&gt;&lt;</button>
+      </div>
+    </section>
+
+    <!-- 右侧路线 + 全程估计 -->
+    <aside class="panel right">
+      <section class="route-card">
+        <div class="panel-title"><span>路线规划</span><em>ROUTE</em></div>
+        <div class="preset-row" id="presetRow"></div>
+
+        <div class="field-row">
+          <div class="field-label">出行偏好</div>
+          <div class="mode-row" id="modeRow">
+            <button class="mode-btn" data-mode="walk">步行</button>
+            <button class="mode-btn" data-mode="ride">骑行</button>
+            <button class="mode-btn active" data-mode="drive">驾车</button>
+            <button class="mode-btn" data-mode="transit" title="公共交通：高德公交+地铁组合换乘方案，优先选择地铁段最多的方案">公共交通</button>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field-label">出发点</div>
+          <input id="startInput" class="text-input" list="startOptions" value="石家庄站"
+                 placeholder="选择左侧地点，或输入地点名" autocomplete="off" />
+          <datalist id="startOptions"></datalist>
+        </div>
+
+        <div class="field-row">
+          <div class="field-label">出行时间</div>
+          <input id="startTime" class="text-input" type="datetime-local" step="60" />
+        </div>
+
+        <div class="stops-head"><span>游览地点</span><span>游览时间 / 分钟</span></div>
+        <div class="route-stops" id="routeStops"></div>
+
+        <button id="autoSortBtn" class="auto-sort-btn" title="以出发点为起点，按最短距离（直线最近邻）重新排序各游览地点">⇅ 自动排序 · 以出发点为起点按最短距离</button>
+
+        <div class="route-actions">
+          <button id="planBtn" class="btn primary">开始规划</button>
+          <button id="clearRouteBtn" class="btn ghost">清空</button>
+        </div>
+      </section>
+
+      <section class="estimate-card">
+        <div class="panel-title"><span>全程估计</span><em>ITINERARY</em></div>
+        <div id="routeSummary" class="route-summary"></div>
+        <div id="estimateList" class="estimate-list"></div>
+      </section>
+
+      <div class="footnote">数据来源：高德地图 POI/图片 · 百度百科图文（仅课程演示）</div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="data/boundary.js"></script>
+  <script src="data/pois.js"></script>
+  <script src="data/baike.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
