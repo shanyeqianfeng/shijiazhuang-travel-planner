@@ -19,11 +19,15 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     count = 0
     saved_bytes = 0
+    baike_ids = {f.stem for f in (ROOT / "img" / "baike").glob("*.jpg")}
     for sub in ("baike", "kjdf"):
         src_dir = ROOT / "img" / sub
         if not src_dir.exists():
             continue
         for f in sorted(src_dir.glob("*.jpg")):
+            # 同一 POI 同时有百科图和高德图时，卡片缩略图优先百科图
+            if sub == "kjdf" and f.stem in baike_ids:
+                continue
             with Image.open(f) as im:
                 im = im.convert("RGB")
                 thumb = ImageOps.fit(im, SIZE, method=Image.LANCZOS, centering=(0.5, 0.5))

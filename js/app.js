@@ -44,7 +44,8 @@
   // 百科封面图（本地缓存；没有时回退分类图标）
   function poiPhoto(p) {
     if (!p) return "";
-    return p.image || (p.baike && p.baike.image ? p.baike.image : "");
+    // 百科/高德条目的封面优先；看景点抓取的高德照片 p.image 作为兜底
+    return p.baike && p.baike.image ? p.baike.image : (p.image || "");
   }
 
   // 列表卡片只用 160×160 缩略图（tools/build_thumbs.py 生成，约 7KB/张）
