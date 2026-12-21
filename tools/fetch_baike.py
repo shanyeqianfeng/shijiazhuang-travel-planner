@@ -6,6 +6,8 @@
     python tools/fetch_baike.py                 # 默认：百度百科公开卡片接口（无需 Key）
     python tools/fetch_baike.py --source qianfan  # 走千帆 API（需设置环境变量 QIANFAN_API_KEY）
 
+高德补图需要环境变量 AMAP_KEY（Web 服务 Key），未设置时只跳过百度百科缺失的条目。
+
 输出：
     data/baike.js          window.SJZ_BAIKE = { p01: {title, desc, abstract, url, image, source} ... }
     img/baike/pXX.jpg      640x400 封面图（从百科首图裁剪）
@@ -74,9 +76,25 @@ OPENAPI = "https://baike.baidu.com/api/openapi/BaikeLemmaCardApi"
 QIANFAN = "https://appbuilder.baidu.com/v2/baike/lemma/get_content"
 
 
-def http_get(url, headers=None, timeout=30):
+def http_get(url, headers=None, timeout=30, max_bytes=10 * 1024 * 1024):
+    """仅允许 http/https；带超时与下载上限；用上下文管理器确保连接释放。"""
+    scheme = urllib.parse.urlparse(url).scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("unsupported URL scheme: " + str(scheme))
     req = urllib.request.Request(url, headers=headers or {"User-Agent": UA})
-    return urllib.request.urlopen(req, timeout=timeout).read()
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise RuntimeError("response too large: " + url)
+    return data
+
+
+def safe_http_url(value):
+    """把 http:// 升级为 https://，其他非 http(s) 协议返回空串。"""
+    v = str(value or "").strip()
+    if v.startswith("http://"):
+        v = "https://" + v[7:]
+    return v if v.startswith("https://") else ""
 
 
 def clean_text(text, limit=None):
@@ -94,16 +112,21 @@ def clean_text(text, limit=None):
 
 def query_openapi(term):
     # appid=379020 是百度百科公开卡片接口的公共示例 appid，不是本项目私密凭据
-        url = OPENAPI + "?scope=103&format=json&appid=379020&bk_key=" + urllib.parse.quote(term) + "&bk_length=600"
-    data = json.loads(http_get(url, {"User-Agent": UA, "Referer": "https://baike.baidu.com/"}).decode("utf-8"))
+    query = urllib.parse.urlencode({
+        "scope": 103, "format": "json", "appid": 379020,
+        "bk_key": term, "bk_length": 600,
+    })
+    url = OPENAPI + "?" + query
+    headers = {"User-Agent": UA, "Referer": "https://baike.baidu.com/"}
+    data = json.loads(http_get(url, headers).decode("utf-8"))
     if data.get("error") or not data.get("title"):
         return None
     return {
         "title": data.get("title") or term,
         "desc": clean_text(data.get("desc")),
         "abstract": clean_text(data.get("abstract")),
-        "image_url": data.get("image") or "",
-        "url": (data.get("url") or "").replace("http://", "https://"),
+        "image_url": safe_http_url(data.get("image")),
+        "url": safe_http_url(data.get("url")),
     }
 
 
@@ -121,40 +144,61 @@ def query_qianfan(term):
         "title": result.get("lemma_title") or term,
         "desc": clean_text(result.get("lemma_desc")),
         "abstract": clean_text(result.get("summary")),
-        "image_url": result.get("pic_url") or "",
-        "url": (result.get("url") or "").replace("http://", "https://"),
+        "image_url": safe_http_url(result.get("pic_url")),
+        "url": safe_http_url(result.get("url")),
     }
 
 
 def amap_photos(keyword, city="石家庄"):
     if not AMAP_KEY:
         raise RuntimeError("未设置环境变量 AMAP_KEY，无法调用高德 POI 接口补图")
-    q = urllib.parse.urlencode({"keywords": keyword, "city": city, "offset": 8, "page": 1,
-                                "extensions": "all", "key": AMAP_KEY})
-    data = json.loads(http_get("https://restapi.amap.com/v3/place/text?" + q).decode("utf-8"))
+    q = urllib.parse.urlencode({
+        "keywords": keyword, "city": city, "offset": 8, "page": 1,
+        "extensions": "all", "key": AMAP_KEY,
+    })
+    url = "https://restapi.amap.com/v3/place/text?" + q
+    data = json.loads(http_get(url).decode("utf-8"))
     return data.get("pois") or []
 
 
 def crop_cover(data, out_path, size=(640, 400), centering=(0.5, 0.42)):
-    im = Image.open(io.BytesIO(data))
-    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
-        im = im.convert("RGBA")
-        bg = Image.new("RGB", im.size, (241, 245, 249))
-        bg.paste(im, mask=im.split()[-1])
-        im = bg
-    else:
-        im = im.convert("RGB")
+    with Image.open(io.BytesIO(data)) as src:
+        if src.mode in ("RGBA", "LA") or (src.mode == "P" and "transparency" in src.info):
+            im = src.convert("RGBA")
+            bg = Image.new("RGB", im.size, (241, 245, 249))
+            bg.paste(im, mask=im.split()[-1])
+            im = bg
+        else:
+            im = src.convert("RGB")
     im = ImageOps.fit(im, size, method=Image.LANCZOS, centering=centering)
     im.save(out_path, "JPEG", quality=82, optimize=True, progressive=True)
 
 
+def fetch_with_retry(fetch, term, retries=3):
+    """返回 (item, last_err)；最多重试 retries 次，退避 1.2s / 2.2s。"""
+    last_err = None
+    for attempt in range(retries):
+        try:
+            item = fetch(term)
+        except Exception as e:  # 网络/解析错误都重试
+            item = None
+            last_err = e
+        if item and item.get("title"):
+            return item, None
+        if attempt < retries - 1:
+            time.sleep(1.2 + attempt)
+    return None, last_err
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source", choices=["openapi", "qianfan"], default="qianfan" if os.environ.get("QIANFAN_API_KEY") else "openapi")
+    default_source = "qianfan" if os.environ.get("QIANFAN_API_KEY") else "openapi"
+    ap.add_argument("--source", choices=["openapi", "qianfan"], default=default_source)
     args = ap.parse_args()
     fetch = query_qianfan if args.source == "qianfan" else query_openapi
 
-    pois_src = open(os.path.join(ROOT, "data", "pois.js"), encoding="utf-8").read()
+    with open(os.path.join(ROOT, "data", "pois.js"), encoding="utf-8") as fh:
+        pois_src = fh.read()
     items = re.findall(r'id:\s*"(p\d+)"[^{}]*?name:\s*"([^"]+)"', pois_src, re.S)
     if not items:
         raise SystemExit("未能从 data/pois.js 读到 POI")
@@ -167,18 +211,7 @@ def main():
             print(f"[skip] {pid} {name}（无可靠百科词条）")
             continue
         term = TERMS.get(pid) or name
-        item = None
-        last_err = None
-        for attempt in range(3):
-            try:
-                item = fetch(term)
-            except Exception as e:
-                last_err = e
-                item = None
-            if item and item.get("title"):
-                break
-            if attempt < 2:
-                time.sleep(1.2 + attempt)
+        item, last_err = fetch_with_retry(fetch, term)
         if not item or not item.get("title"):
             print(f"[miss] {pid} {name} -> {term}: {last_err or 'no data'}")
             continue
@@ -237,7 +270,8 @@ def main():
         "",
     ]
     out_file = os.path.join(ROOT, "data", "baike.js")
-    open(out_file, "w", encoding="utf-8").write("\n".join(js))
+    with open(out_file, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(js))
     print(f"\n写入 {out_file}：{len(out)} 条；图片 {sum(1 for v in out.values() if v['image'])} 张")
     missing = [pid for pid, _ in items if pid not in out]
     print("未覆盖 POI：" + ("无" if not missing else "、".join(missing)))

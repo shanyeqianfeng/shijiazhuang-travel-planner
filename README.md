@@ -227,7 +227,7 @@ GitHub Pages 部署：
 | 测试 | 结果 |
 |---|---|
 | 页面加载 | ✅ 31 条卡片，标题栏不再显示地点/区县/主题统计，分类 chips：全部31 / 景点18 / 商圈8 / 交通5 |
-| 百科/高德卡片 | 加载后统计 | 31 张卡片全部有图有简介 | ✅ photo=31、intro=31、回退=0、brokenImgs=0（28 百度百科 + 3 高德） |
+| 百科/高德卡片 | 加载后统计 | 31 张卡片全部有图有简介 | ✅ photo=31、intro=31、回退=0；`loading="lazy"`=31，首屏图加载成功（其余滚动加载） |
 | 高德补图 | 查看 长安万达 / 欢乐汇 / 砂之船 卡片 | 用高德 POI 照片，信息窗显示「高德 ↗」 | ✅ 三张卡片均显示高德照片；p27 信息窗链接为高德 POI 详情 |
 | 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡完整显示（top=167 / 高 401） |
 | 地图范围 | ✅ 只有石家庄市域可见，市外为雾灰；边界柔靛蓝描边 |
@@ -259,6 +259,10 @@ GitHub Pages 部署：
 | 控制台报错 | ✅ 0 条 |
 | soft-ui tokens | 读取计算样式 | 雾灰画布、24px 卡片、16px 按钮/输入框、指定阴影与字体 | ✅ body `rgb(241,245,249)`，panel 24px / shadow `rgba(148,163,184,.25) 0 12px 32px`，按钮 16px / shadow `rgba(99,102,241,.25) 0 10px 24px`，输入框 16px / 雾灰底 |
 | 响应式 | 1280 / 820 宽度 | 不出现横向溢出 | ✅ scrollWidth = innerWidth（1280 / 820） |
+| 信息窗定时器取消 | 点卡片后 80ms 内点地图空白处 | 不弹信息窗、不残留选中 | ✅ 0.9s 后 info=false、activeCards=0、activePins=0 |
+| 外链协议过滤 | 把 p01 的百科链接改成 `javascript:alert(1)` 再点卡片 | 不渲染外链 | ✅ link=false、href=""（safeUrl 仅放行 http/https） |
+| 公共交通重构 | 古城文化游切到公共交通 | 换乘解析正常 | ✅ 3 行到达、4 个端点圆点、总结含「结束」 |
+| Python 静态/安全检查 | `py_compile` + `http_get('file:///...')` | 编译通过、拒绝非 http(s) | ✅ 编译退出 0；file:// 抛 ValueError；safe_http_url 过滤 javascript: |
 
 ## 九、在线部署与公开仓库安全
 
@@ -287,3 +291,19 @@ GitHub Pages 部署：
 ---
 
 课程设计 · WebGIS · HTML 呈现
+
+## 十一、代码审查与优化记录
+
+按五个维度做了一轮自查，已落地的改动：
+
+| 维度 | 发现 | 处理 |
+|---|---|---|
+| 命名/格式 | `currentMapStyle`、`MAP_STYLES[].label` 只写不读；部分模板字符串过长 | 删除未使用变量/字段；关键函数补注释；`planLeg` 拆出 `planSingleMode`/`parseTransitPlan` |
+| 性能 | 每次筛选重复拼接+小写搜索串；分类计数重复 filter；列表 31 张大图全部立即加载 | `POIS` 初始化时预计算 `__sjzSearch`；`CAT_COUNTS` 只算一次；卡片图 `loading="lazy" decoding="async"` |
+| 设计 | `planLeg` 内步行/骑行/驾车三份重复回调；聚合/风格/路线集中在 IIFE | 三方式合并为 `planSingleMode`；交通换乘解析独立；`applyMapStyle`/`renderClusters` 已按职责拆分；剩余单文件结构在「不足」中说明 |
+| 安全 | 百科外链未校验协议；Python `urlopen` 未显式关闭、无下载上限、无协议校验 | `safeUrl` 仅允许 `http(s)`；`http_get` 用 `with` + 2xx/协议校验 + 10MB 上限；`safe_http_url` 过滤 `javascript:`；无 SQL/数据库，因此 SQL 注入不适用 |
+| 资源/健壮性 | 选中卡片后 420ms 延迟弹窗，若期间点地图取消，定时器仍会弹窗 | `clearActive` 清 `infoTimer`；`openInfo` 检查 `state.activeId === p.id`；测试已覆盖 |
+| 可维护性 | 定时器/重试/超时/阈值是散落魔法数字 | 路线重试与超时已集中；README/设计说明补充实现说明与限制 |
+
+已知剩余问题（见设计说明「不足」）：`js/app.js` 仍为单个 IIFE（约 1400 行），课程规模下便于离线运行；若继续扩展，建议按 `map / route / ui / data` 拆成模块。
+

@@ -22,6 +22,15 @@
   const CITY_BOUNDS = window.SJZ_BOUNDS || { sw: [113.5254, 37.4349], ne: [115.4834, 38.7633] };
   const byId = new Map(POIS.map((p) => [p.id, p]));
 
+  // 预计算：搜索串与分类计数（POI 数据是静态的，避免每次筛选/渲染重复拼接、过滤）
+  const CAT_COUNTS = { "全部": POIS.length };
+  CATS.forEach((c) => { CAT_COUNTS[c] = POIS.filter((p) => p.category === c).length; });
+  POIS.forEach((p) => {
+    p.__sjzSearch = [
+      p.name, p.area, p.kind, p.category, p.desc, (p.tags || []).join(" ")
+    ].join(" ").toLowerCase();
+  });
+
   // 取 POI 图标：优先单个 POI 的 icon（如机场），否则用分类图标
   function poiIcon(p) {
     if (p && p.icon) return p.icon;
@@ -38,6 +47,12 @@
     const t = String(text == null ? "" : text).trim();
     if (t.length <= max) return t;
     return t.slice(0, max).replace(/[，。；、,;.\s]+$/, "") + "…";
+  }
+
+  // 仅允许 http(s) 外链，避免 javascript:/data: 等协议进入 href
+  function safeUrl(url) {
+    const v = String(url == null ? "" : url).trim();
+    return /^https?:\/\//i.test(v) ? v : "";
   }
 
   const state = {
@@ -66,12 +81,11 @@
   const LIGHT_STYLE_ID = "";
   const MAP_STYLES = {
     light: {
-      label: "浅色",
       style: LIGHT_STYLE_ID ? "amap://styles/" + LIGHT_STYLE_ID : "amap://styles/whitesmoke",
       satellite: false
     },
-    dark: { label: "夜览", style: "amap://styles/dark", satellite: false },
-    satellite: { label: "卫星", style: "", satellite: true }
+    dark: { style: "amap://styles/dark", satellite: false },
+    satellite: { style: "", satellite: true }
   };
 
   let map = null;
@@ -85,7 +99,6 @@
   let satelliteLayers = null;
   let cityMask = null;
   let cityOutline = null;
-  let currentMapStyle = "light";
   let lastMarkerClick = 0;
   let infoTimer = null;
   let toastTimer = null;
@@ -119,12 +132,9 @@
   /* ---------------- 过滤与排序 ---------------- */
   function getFiltered() {
     const q = state.q.toLowerCase();
-    let list = POIS.filter((p) => {
+    const list = POIS.filter((p) => {
       if (state.cat !== "全部" && p.category !== state.cat) return false;
-      if (!q) return true;
-      const hay = [p.name, p.area, p.kind, p.category, p.desc, (p.tags || []).join(" ")]
-        .join(" ").toLowerCase();
-      return hay.indexOf(q) !== -1;
+      return !q || p.__sjzSearch.indexOf(q) !== -1;
     });
     if (state.sort === "rating") {
       list.sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.name.localeCompare(b.name, "zh-Hans-CN"));
@@ -424,7 +434,6 @@
         try { map.setFeatures(["bg", "road", "building"]); } catch (e) { /* ignore */ }
       }
     } catch (e) { /* ignore */ }
-    currentMapStyle = name;
     paintCityMask(name);
     try {
       const el = $("map");
@@ -434,7 +443,9 @@
       }
     } catch (e) { /* ignore */ }
     document.querySelectorAll(".style-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.mapStyle === name);
+      const active = btn.dataset.mapStyle === name;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
     if (!opts || !opts.silent) {
       try { localStorage.setItem(MAP_STYLE_KEY, name); } catch (e) { /* ignore */ }
@@ -473,8 +484,7 @@
 
   /* ---------------- 列表 ---------------- */
   function renderChips() {
-    const counts = { "全部": POIS.length };
-    CATS.forEach((c) => { counts[c] = POIS.filter((p) => p.category === c).length; });
+    const counts = CAT_COUNTS;
     const mk = (c) => {
       const mark = c === "全部"
         ? `<i style="--dot:#6366f1"></i>`
@@ -506,8 +516,8 @@
       const extra = p.baike
         ? `<div class="card-intro">${esc(trimText(cardIntro, 62))}</div>`
         : `<div class="card-tags">${tags}</div>`;
-      return `<article class="poi-card ${state.activeId === p.id ? "active" : ""}" data-id="${p.id}">
-        <div class="card-cover ${photo ? "photo" : ""}"><img src="${esc(photo || poiIcon(p))}" alt=""></div>
+      return `<article class="poi-card ${state.activeId === p.id ? "active" : ""}" data-id="${esc(p.id)}">
+        <div class="card-cover ${photo ? "photo" : ""}"><img src="${esc(photo || poiIcon(p))}" alt="" loading="lazy" decoding="async"></div>
         <div class="card-main">
           <div class="card-name">${esc(p.name)}</div>
           <div class="card-meta">
@@ -515,7 +525,7 @@
           </div>
           ${extra}
         </div>
-        <button class="card-add ${inRoute ? "in" : ""}" data-add="${p.id}"
+        <button class="card-add ${inRoute ? "in" : ""}" data-add="${esc(p.id)}"
                 title="${inRoute ? "已在路线中" : "加入路线"}">${inRoute ? "✓" : "+"}</button>
       </article>`;
     }).join("");
@@ -523,10 +533,9 @@
 
   function renderLegend() {
     const box = $("mapLegend");
-    const items = CATS.map((c) => {
-      const n = POIS.filter((p) => p.category === c).length;
-      return `<div class="lg-item"><img class="lg-icon" src="${CAT_META[c].icon}" alt="">${c}<em>${n}</em></div>`;
-    }).join("");
+    const items = CATS.map((c) =>
+      `<div class="lg-item"><img class="lg-icon" src="${CAT_META[c].icon}" alt="">${c}<em>${CAT_COUNTS[c]}</em></div>`
+    ).join("");
     box.innerHTML = `<div class="lg-title">图例</div>${items}`;
   }
 
@@ -543,6 +552,8 @@
   }
 
   function clearActive() {
+    clearTimeout(infoTimer);
+    infoTimer = null;
     if (state.activeId == null) {
       if (infoWindow) infoWindow.close();
       return;
@@ -560,8 +571,9 @@
     const photo = poiPhoto(p);
     const intro = p.baike && p.baike.abstract ? trimText(p.baike.abstract, 80) : p.desc;
     const fromAmap = p.baike && p.baike.source === "高德地图";
-    const baikeLink = p.baike && p.baike.url
-      ? `<a class="info-baike" href="${esc(p.baike.url)}" target="_blank" rel="noopener" title="${fromAmap ? "在高德地图查看地点" : "在百度百科查看词条"}">${fromAmap ? "高德 ↗" : "百科 ↗"}</a>`
+    const linkUrl = p.baike ? safeUrl(p.baike.url) : "";
+    const baikeLink = linkUrl
+      ? `<a class="info-baike" href="${esc(linkUrl)}" target="_blank" rel="noopener" title="${fromAmap ? "在高德地图查看地点" : "在百度百科查看词条"}">${fromAmap ? "高德 ↗" : "百科 ↗"}</a>`
       : "";
     const addr = p.address
       ? `<div class="info-addr">地址：${esc(p.address)}${p.tel ? " · 电话：" + esc(p.tel) : ""}</div>`
@@ -588,14 +600,15 @@
   }
 
   function openInfo(p) {
-    if (!infoWindow || !map) return;
+    // 延迟打开期间用户可能已点地图取消选中，此时不要再弹出信息窗
+    if (!infoWindow || !map || !p || state.activeId !== p.id) return;
     infoWindow.setContent(infoHtml(p));
     infoWindow.open(map, [p.lng, p.lat]);
   }
 
   function selectPoi(id, fromMap) {
     const p = byId.get(id);
-    if (!p) return;
+    if (!p || !map) return;
     state.activeId = id;
     refreshActiveUI();
     clearTimeout(infoTimer);
@@ -613,7 +626,7 @@
       } catch (e) { /* ignore */ }
       map.setZoomAndCenter(zoom, [p.lng, centerLat]);
       // 等缩放动画结束再开信息窗，避免高德 autoMove 与动画打架
-      infoTimer = setTimeout(() => openInfo(p), 420);
+      infoTimer = setTimeout(() => { infoTimer = null; openInfo(p); }, 420);
     } else {
       openInfo(p);
     }
@@ -748,6 +761,60 @@
     return best;
   }
 
+  // 解析公共交通方案的换乘段（地铁/公交线路、上下车站、途经站数、步行接驳）
+  function parseTransitPlan(plan) {
+    const segs = [];
+    let walkDist = 0;
+    (plan.segments || []).forEach((sg) => {
+      const t = sg.transit || {};
+      const mode = String(sg.transit_mode || "").toUpperCase();
+      const ins = String(sg.instruction || "");
+      if (!mode || mode === "WALK") {
+        walkDist += Number(sg.distance || 0);
+        return;
+      }
+      let line = "";
+      if (mode === "SUBWAY" || mode === "RAILWAY") {
+        const mm = ins.match(/乘坐轨道交通([^\(（]+)/) || ins.match(/乘坐地铁([^\(（]+)/) || ins.match(/乘坐([^\(（]+)/);
+        line = mm ? mm[1].trim() : "";
+        if (line && !/^地铁/.test(line)) line = "地铁" + line;
+      } else if (mode === "BUS") {
+        const mm = ins.match(/乘坐([^\(（]+)/);
+        line = mm ? "公交" + mm[1].trim() : "公交";
+      } else {
+        line = ins.replace(/^乘坐/, "").split("(")[0].trim() || mode;
+      }
+      segs.push({
+        mode,
+        line,
+        on: (t.on_station && (t.on_station.name || t.on_station)) || "",
+        off: (t.off_station && (t.off_station.name || t.off_station)) || "",
+        via: t.via_num != null ? t.via_num : (sg.via_num != null ? sg.via_num : null),
+        dist: sg.distance || 0,
+        instruction: ins
+      });
+    });
+    return { segs, walkDist };
+  }
+
+  // 步行/骑行/驾车共用同一套 routes[0] 解析，避免三份重复回调
+  function planSingleMode(mode, A, B, done) {
+    let svc;
+    if (mode === "walk") svc = new AMap.Walking({});
+    else if (mode === "ride") svc = new AMap.Riding({});
+    else svc = new AMap.Driving({ policy: AMap.DrivingPolicy ? AMap.DrivingPolicy.LEAST_TIME : 0 });
+    legServices.push(svc);
+    svc.search(A, B, (status, result) => {
+      const ro = status === "complete" && result && result.routes && result.routes[0];
+      if (!ro) { done(false, status); return; }
+      done(true, {
+        time: ro.time,
+        dist: ro.distance,
+        path: collectPath(ro.rides || ro.steps)
+      });
+    });
+  }
+
   function planLeg(mode, from, to) {
     return new Promise((resolve, reject) => {
       if (!window.AMap) { reject(new Error("no amap")); return; }
@@ -764,77 +831,21 @@
         ok ? resolve(val) : reject(new Error(val || "no_data"));
       };
       try {
-        let svc;
-        if (mode === "walk") {
-          svc = new AMap.Walking({});
+        if (mode === "transit") {
+          const svc = new AMap.Transfer({ city: "石家庄" });
           legServices.push(svc);
-          svc.search(A, B, (s, r) => {
-            if (s === "complete" && r.routes && r.routes[0]) {
-              const ro = r.routes[0];
-              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.steps) });
-            } else done(false, s);
-          });
-        } else if (mode === "ride") {
-          svc = new AMap.Riding({});
-          legServices.push(svc);
-          svc.search(A, B, (s, r) => {
-            if (s === "complete" && r.routes && r.routes[0]) {
-              const ro = r.routes[0];
-              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.rides || ro.steps) });
-            } else done(false, s);
-          });
-        } else if (mode === "drive") {
-          svc = new AMap.Driving({ policy: AMap.DrivingPolicy ? AMap.DrivingPolicy.LEAST_TIME : 0 });
-          legServices.push(svc);
-          svc.search(A, B, (s, r) => {
-            if (s === "complete" && r.routes && r.routes[0]) {
-              const ro = r.routes[0];
-              done(true, { time: ro.time, dist: ro.distance, path: collectPath(ro.steps) });
-            } else done(false, s);
+          svc.search(A, B, (status, result) => {
+            const plan = status === "complete" && result && result.plans && result.plans.length
+              ? pickTransferPlan(result.plans) : null;
+            if (!plan) { done(false, status); return; }
+            const parsed = parseTransitPlan(plan);
+            done(true, {
+              time: plan.time, dist: plan.distance, path: collectPath([plan]),
+              cost: plan.cost, transit: parsed.segs, walkDist: parsed.walkDist
+            });
           });
         } else {
-          svc = new AMap.Transfer({ city: "石家庄" });
-          legServices.push(svc);
-          svc.search(A, B, (s, r) => {
-            if (s === "complete" && r.plans && r.plans.length) {
-              const plan = pickTransferPlan(r.plans);
-              const segs = [];
-              let walkDist = 0;
-              (plan.segments || []).forEach((sg) => {
-                const t = sg.transit || {};
-                const mode = String(sg.transit_mode || "").toUpperCase();
-                const ins = String(sg.instruction || "");
-                if (!mode || mode === "WALK") {
-                  walkDist += Number(sg.distance || 0);
-                  return;
-                }
-                let line = "";
-                if (mode === "SUBWAY" || mode === "RAILWAY") {
-                  const mm = ins.match(/乘坐轨道交通([^\(（]+)/) || ins.match(/乘坐地铁([^\(（]+)/) || ins.match(/乘坐([^\(（]+)/);
-                  line = mm ? mm[1].trim() : "";
-                  if (line && !/^地铁/.test(line)) line = "地铁" + line;
-                } else if (mode === "BUS") {
-                  const mm = ins.match(/乘坐([^\(（]+)/);
-                  line = mm ? "公交" + mm[1].trim() : "公交";
-                } else {
-                  line = ins.replace(/^乘坐/, "").split("(")[0].trim() || mode;
-                }
-                segs.push({
-                  mode,
-                  line,
-                  on: (t.on_station && (t.on_station.name || t.on_station)) || "",
-                  off: (t.off_station && (t.off_station.name || t.off_station)) || "",
-                  via: t.via_num != null ? t.via_num : (sg.via_num != null ? sg.via_num : null),
-                  dist: sg.distance || 0,
-                  instruction: ins
-                });
-              });
-              done(true, {
-                time: plan.time, dist: plan.distance, path: collectPath([plan]),
-                cost: plan.cost, transit: segs, walkDist: walkDist
-              });
-            } else done(false, s);
-          });
+          planSingleMode(mode, A, B, done);
         }
       } catch (e) {
         done(false, String(e));

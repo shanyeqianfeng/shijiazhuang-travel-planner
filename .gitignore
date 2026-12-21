@@ -3,3 +3,6 @@
 Thumbs.db
 .DS_Store
 js/config.js
+
+__pycache__/
+*.pyc
