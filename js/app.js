@@ -10,6 +10,9 @@
   // 合并百度百科缓存（data/baike.js，由 tools/fetch_baike.py 一次性生成）
   const BAIKE = window.SJZ_BAIKE || {};
   POIS.forEach((p) => { if (BAIKE[p.id]) p.baike = BAIKE[p.id]; });
+  // 看景点新增地点的补充照片（高德 POI photos，tools/fetch_kjdf_photos.py 生成）
+  const KJDF_IMAGES = window.SJZ_KJDF_IMAGES || {};
+  POIS.forEach((p) => { if (KJDF_IMAGES[p.id]) p.image = KJDF_IMAGES[p.id].image; });
   const CATS = ["景区", "商圈", "交通"];
   const CAT_META = {
     "景区": { color: "#6aa88a", dot: "#22c55e", soft: "#d9f0e5", dark: "#3f7f66", icon: "img/icons/attraction.png" },
@@ -40,7 +43,8 @@
 
   // 百科封面图（本地缓存；没有时回退分类图标）
   function poiPhoto(p) {
-    return p && p.baike && p.baike.image ? p.baike.image : "";
+    if (!p) return "";
+    return p.image || (p.baike && p.baike.image ? p.baike.image : "");
   }
 
   function trimText(text, max) {
