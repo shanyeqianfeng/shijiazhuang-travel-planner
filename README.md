@@ -89,9 +89,11 @@ E:\CODE\课程设计\
 ├─ img\favicon-*.png             favicon PNG（16/32/48/192/512）
 ├─ img\apple-touch-icon.png       iOS 主屏图标（180，深色底）
 ├─ img\kjdf\                      新增 83 个地点中的 73 张高德实景封面（pXX.jpg）
+├─ img\thumbs\                    列表卡片 160×160 缩略图（104 张，约 681KB）
 ├─ tools\fetch_baike.py          百度百科/千帆/高德 POI 照片一次性抓取脚本（生成本地缓存）
 ├─ tools\fetch_kjdf.py            看景点 104 地点抓取/去重/分类脚本（生成 data/kjdf_pois.js）
 ├─ tools\fetch_kjdf_photos.py     新增地点高德照片抓取脚本（生成 data/kjdf_images.js 与 img/kjdf/）
+├─ tools\build_thumbs.py          列表缩略图生成脚本（img/baike + img/kjdf → img/thumbs 160×160）
 ├─ screenshots\                  运行截图（01~08、11~12）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
 ├─ 启动.bat                      一键启动本地服务
@@ -235,6 +237,7 @@ GitHub Pages 部署：
 |---|---|
 | 页面加载 | ✅ 114 条卡片，分类 chips：全部114 / 景区96 / 商圈13 / 交通5 |
 | 卡片图文 | 加载后统计 | 原有 31 + 新增 73 张有图，10 张图标回退 | ✅ photo=104、intro=114、图标回退=10；`loading="lazy"`=114，首屏图加载成功 |
+| 图片优化 | 统计 img/thumbs 与卡片 img.src | 卡片走 160×160 缩略图，信息窗用原图 | ✅ 104 张缩略图 681KB vs 原图 5.33MB；卡片 src 均为 img/thumbs/pXX.jpg，信息窗 p01 仍为 img/baike/p01.jpg |
 | 高德补图 | 查看 长安万达 / 欢乐汇 / 砂之船 卡片 | 用高德 POI 照片，信息窗显示「高德 ↗」 | ✅ 三张卡片均显示高德照片；p27 信息窗链接为高德 POI 详情 |
 | 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡高 401，居中误差 ≤2px |
 | 地图范围 | ✅ 只有石家庄市域可见，市外为雾灰；边界柔靛蓝描边 |
@@ -275,7 +278,8 @@ GitHub Pages 部署：
 
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
-- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0000`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
+- 图片加载优化：列表卡片原来直接加载 640×400 原图（104 张共约 5.33MB，平均 52KB/张），而卡片只显示 60×60；现由 `tools/build_thumbs.py` 生成 160×160 缩略图（104 张共约 681KB，平均 ~7KB/张），`loading="lazy"` + `decoding="async"`，信息窗仍按需加载 640×400 原图；改动图片后重新运行 `python tools/build_thumbs.py`。
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0010`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：

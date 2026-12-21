@@ -47,6 +47,11 @@
     return p.image || (p.baike && p.baike.image ? p.baike.image : "");
   }
 
+  // 列表卡片只用 160×160 缩略图（tools/build_thumbs.py 生成，约 7KB/张）
+  function poiThumb(p) {
+    return poiPhoto(p) ? "img/thumbs/" + p.id + ".jpg" : "";
+  }
+
   function trimText(text, max) {
     const t = String(text == null ? "" : text).trim();
     if (t.length <= max) return t;
@@ -451,12 +456,13 @@
       const rating = p.rating ? `<span class="star">★ ${p.rating}</span>` : "";
       const tags = (p.tags || []).slice(0, 2).map((t) => `<span>${esc(t)}</span>`).join("");
       const photo = poiPhoto(p);
+      const thumb = poiThumb(p);
       const cardIntro = p.baike ? (p.baike.desc || p.baike.abstract || p.desc) : (p.desc || "");
       const extra = cardIntro
         ? `<div class="card-intro">${esc(trimText(cardIntro, 62))}</div>`
         : `<div class="card-tags">${tags}</div>`;
       return `<article class="poi-card ${state.activeId === p.id ? "active" : ""}" data-id="${esc(p.id)}">
-        <div class="card-cover ${photo ? "photo" : ""}"><img src="${esc(photo || poiIcon(p))}" alt="" loading="lazy" decoding="async"></div>
+        <div class="card-cover ${photo ? "photo" : ""}"><img src="${esc(thumb || photo || poiIcon(p))}" alt="" loading="lazy" decoding="async"></div>
         <div class="card-main">
           <div class="card-name">${esc(p.name)}</div>
           <div class="card-meta">
