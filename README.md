@@ -47,6 +47,7 @@ python -m http.server 8000
 | 自动排序 | 「开始规划」上方一行「⇅ 自动排序」：以出发点为起点，按直线距离最近邻（Haversine）重排游览地点；各站游览时间保留；若已有全程估计则自动重新规划并更新路线 |
 | 全程估计 | 替代原「数据洞察」栏目：以输入时间为开始，按出行偏好分步列出每一程交通时间与里程、「到达 / 离开」节点，以及站点游览时间（每程间隔 = 对应游览时间）；给出结束时间、全程时长、总里程，跨日会标日期；**公共交通时额外标注每条地铁/公交线路与上车站、下车站、途经站数、步行接驳距离** |
 | 界面风格 | **StyleKit 柔和界面风 soft-ui**：雾灰画布、24px 白卡片、16px 按钮/输入框、靛蓝主色、彩色柔光阴影、hover 上浮、focus 可见、减少动态效果适配 |
+| 地址栏图标 | 由 `素材\EA412E944840B9C95A323960FA3EF4F6.png`（圆形地图定位 logo，白底转透明）生成 `favicon.ico` + 16/32/48/192/512 PNG + `apple-touch-icon.png` + `site.webmanifest` |
 | 响应式 | 宽屏三栏；<1320px 变两栏 + 右侧下移；<900px 单栏 |
 
 ### 截图
@@ -72,6 +73,8 @@ python -m http.server 8000
 ```
 E:\CODE\课程设计\
 ├─ index.html                    页面结构（高德配置从 js/config.js 读取）
+├─ favicon.ico                   地址栏图标（16/32/48/64 多尺寸 ICO）
+├─ site.webmanifest              PWA manifest（192/512 图标、主题色）
 ├─ .github\workflows\pages.yml    GitHub Pages 自动部署（Secrets 注入 js/config.js）
 ├─ css\style.css                 全部样式（StyleKit 柔和界面风 soft-ui、响应式）
 ├─ js\app.js                     业务逻辑（地图、遮罩、聚合、列表、多方式路线、全程估计）
@@ -81,6 +84,8 @@ E:\CODE\课程设计\
 ├─ data\boundary.js              石家庄市行政边界（简化 654 点）+ 外包框
 ├─ img\icons\                    分类图标（由 素材\ 裁剪、去水印、透明圆形化；含 airport.png）
 ├─ img\baike\                    图文封面（pXX.jpg，640×400，共 31 张：28 张百科 + 3 张高德）
+├─ img\favicon-*.png             favicon PNG（16/32/48/192/512）
+├─ img\apple-touch-icon.png       iOS 主屏图标（180，深色底）
 ├─ tools\fetch_baike.py          百度百科/千帆/高德 POI 照片一次性抓取脚本（生成本地缓存）
 ├─ screenshots\                  运行截图（01~12）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
