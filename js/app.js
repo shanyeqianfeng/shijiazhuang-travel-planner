@@ -668,7 +668,7 @@
     const t = $("startTime");
     if (!t.value) t.value = toLocalInputValue(new Date());
     const si = $("startInput");
-    if (!si.value) si.value = "石家庄站";
+    if (!si.value) si.value = "河北地质大学博物馆";
     document.querySelectorAll(".mode-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.mode === state.mode);
     });
