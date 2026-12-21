@@ -35,8 +35,8 @@ python -m http.server 8000
 | 缩放限制 | **最小缩放级别动态计算并留出富余**（按地图尺寸算“刚好装下市域”的级别再缩小 0.5 级，当前约 8.75 级、随容器尺寸变化），四周留出雾灰留白，不会贴边/裁切；最大 18 级 |
 | 地点标记 | 每个 POI 直接显示一个独立 AMap.Marker，不再聚合、允许图标重合；搜索/分类筛选时显示或隐藏对应标记；点击标记打开信息窗 |
 | 底图风格 | 浅色（远山白 + 柔光滤镜，可选自定义样式 ID）/ 夜览（`dark`）/ 卫星（Satellite + RoadNet）三态切换，左上角按钮，`localStorage` 记住上次选择；隐藏高德默认 POI 标注 |
-| 分类符号化 | 景点 / 商圈 / 交通 三类，使用素材图标（裁剪为透明圆形 PNG，见 `img/icons/`）；地图标记、图例、分类 chips 使用图标；列表卡片与信息窗有百科图片时优先显示图片，无百科数据时回退分类图标/分类色柔光封面；**机场单独使用飞机图标**（`img/icons/airport.png`） |
-| 百科图文 | 28 个 POI 使用百度百科首图与摘要，另外 3 个（长安万达广场、欢乐汇 100FUN CITY、砂之船奥莱）用高德 POI 照片与本地简介补齐：31/31 卡片都有图片；左栏显示 60px 缩略图 + 一句简介；信息窗显示封面图 + 摘要（前 80 字）+ 「百科 ↗」/「高德 ↗」链接 |
+| 分类符号化 | 景区 / 商圈 / 交通 三类；**地图注记为 16px 绿（#22c55e）/ 红（#ef4444）/ 蓝（#3b82f6）小点 + 3px 白色外圈**，图例为同色圆点；列表卡片与信息窗仍使用素材图标/百科封面（机场卡片/图标回退使用 `img/icons/airport.png`） |
+| 百科图文 | 原有 31 个 POI 使用图文缓存：28 个百度百科 + 3 个高德 POI 照片；新增 83 个看景点地点暂无百科缓存，卡片回退分类图标 + 简介，信息窗用分类色封面 + 简介；左栏有图的显示 60px 缩略图，无图显示分类图标 |
 | 列表联动 | 左侧卡片列表，点击卡片 → 地图飞到该点并弹出信息窗，**地图强制平移使介绍卡整体居中**；点击地图标记 → 高亮对应卡片，同时把介绍卡居中 |
 | 搜索 | 按名称、区县、类型、描述、标签实时过滤（含清空按钮、Esc 清空） |
 | 分类筛选 | 顶部 chips 过滤，列表与地图标记同步显示/隐藏 |
@@ -79,14 +79,16 @@ E:\CODE\课程设计\
 ├─ css\style.css                 全部样式（StyleKit 柔和界面风 soft-ui、响应式）
 ├─ js\app.js                     业务逻辑（地图、遮罩、标记、列表、多方式路线、全程估计）
 ├─ js\config.example.js         高德 Key 配置模板（真正的 js/config.js 被 .gitignore 忽略）
-├─ data\pois.js                  31 个 POI + 4 条推荐路线
-├─ data\baike.js                 图文缓存（28 条百度百科 + 3 条高德地图 POI 照片，共 31 条）
+├─ data\pois.js                  原有 31 个 POI + 4 条推荐路线
+├─ data\kjdf_pois.js              看景点新增的 83 个 POI（景区 78 / 商圈 5）
+├─ data\baike.js                 图文缓存（28 条百度百科 + 3 条高德地图，共 31 条，只覆盖原有 31 个 POI）
 ├─ data\boundary.js              石家庄市行政边界（简化 654 点）+ 外包框
 ├─ img\icons\                    分类图标（由 素材\ 裁剪、去水印、透明圆形化；含 airport.png）
 ├─ img\baike\                    图文封面（pXX.jpg，640×400，共 31 张：28 张百科 + 3 张高德）
 ├─ img\favicon-*.png             favicon PNG（16/32/48/192/512）
 ├─ img\apple-touch-icon.png       iOS 主屏图标（180，深色底）
 ├─ tools\fetch_baike.py          百度百科/千帆/高德 POI 照片一次性抓取脚本（生成本地缓存）
+├─ tools\fetch_kjdf.py            看景点 104 地点抓取/去重/分类脚本（生成 data/kjdf_pois.js）
 ├─ screenshots\                  运行截图（01~08、11~12）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
 ├─ 启动.bat                      一键启动本地服务
@@ -95,13 +97,16 @@ E:\CODE\课程设计\
 
 ## 四、数据说明
 
-- 31 个 POI：景点 18、商圈 8、交通 5（原美食 6 条已删除；新增石家庄北站、石家庄东站、裕华万达广场、砂之船奥莱、滹沱河、河北地质大学博物馆）。
+- 共 **114 个 POI**：景区 96、商圈 13、交通 5。
+  - 原有 31 个（景区 18、商圈 8、交通 5；原美食 6 条已删除）保持在高德/百科数据中；
+  - 2026-12-21 从看景点 `https://kjdf.cn/d/shijiazhuang/map/?a=shijiazhuang-zzqjq` 的 `window.__MAP_CONFIG.mapData` 抓取 104 条，去掉与现有 POI 同名/同地点及来源重复/非石家庄的 21 条后，新增 **83 条**（景区 78、商圈 5：湾里庙步行街、国际皮革城、正定小商品夜市、火车头步行街、北国奥莱小镇），写入 `data/kjdf_pois.js`；
+  - 字段映射：`name/longitude/latitude/district/address/intro/popularity` → `name/lng/lat/area/address/desc/rating`；`rating` 按 popularity 0–100 线性映射为 4.0–4.9 仅用于展示/排序；`desc` 取来源 40 字简介；华北军区烈士陵园坐标/区县按高德校正为桥西区，实际位于天津的河北工业大学校史博物馆不加入；重新抓取运行 `python tools/fetch_kjdf.py`。
 - 坐标、评分、开放时间、地址、电话来自**高德开放平台 Web 服务 POI 搜索**（2026-12-21），坐标系为 **GCJ-02**，与高德底图一致。
 - 市域边界来自 DataV GeoAtlas 的 `130100.json`（石家庄市），已用 Douglas-Peucker 简化为 654 个点（约 150m 精度），坐标同为 GCJ-02。
 - 分类图标来自 `素材\` 的素材图片（景点/商圈/交通三张 2048×2048，以及机场一张 1536×1536），已裁到圆形图标区域、去除白底与水印，导出为 128×128 透明 PNG；原始素材保留在 `素材\` 目录。
 - 单个 POI 可用 `icon` 字段覆盖分类图标：目前「石家庄正定国际机场」(`p30`) 使用 `img/icons/airport.png`。
 - 原聚合图标来自素材 `素材\AD353295-182F-4B27-85BB-655BAA10CB53(20261221-19.png`，素材仍保留、`img/icons/cluster.png` 也在，但当前版本不做聚合、不再使用该图标。
-- POI 基础简介/标签为课程设计自写，主要用于展示；百科摘要/首图来自百度百科（28 条），百度百科没有可靠词条的 3 个商圈用高德 POI 搜索返回的 `photos` 与本地简介补齐（`source: "高德地图"`）。统一缓存在 `data/baike.js`（`window.SJZ_BAIKE`），图片位于 `img/baike/`（31 张）。卡片优先用缓存 `desc`，信息窗优先用缓存 `abstract`。
+- POI 基础简介/标签为课程设计自写（新增 83 条来自看景点简介），主要用于展示；百科摘要/首图来自百度百科（28 条），百度百科没有可靠词条的 3 个商圈用高德 POI 搜索返回的 `photos` 与本地简介补齐（`source: "高德地图"`）。统一缓存在 `data/baike.js`（`window.SJZ_BAIKE`），图片位于 `img/baike/`（31 张）。卡片优先用缓存 `desc`，信息窗优先用缓存 `abstract`。
 - 数据文件：`data/pois.js`（`window.SJZ_POIS`、`window.SJZ_PRESETS`）；百科：`data/baike.js`；边界：`data/boundary.js`（`window.SJZ_BOUNDARY`、`window.SJZ_BOUNDS`）。
 - 修改/新增 POI：在 `SJZ_POIS` 数组里加一个对象，字段参考：
 
@@ -127,7 +132,7 @@ E:\CODE\课程设计\
 
 ### 地点标记（不聚合）
 
-- 每个 POI 一个独立的 `AMap.Marker`（40px 白色圆角图标块），直接显示在地图上；**不再生成聚合点，城市中心的 31 个标记允许重合**，上层标记优先响应点击。
+- 每个 POI 一个独立的 `AMap.Marker`（16px 绿 / 红 / 蓝小点 + 3px 白色外圈），直接显示在地图上；**不聚合，114 个标记允许重合**，上层标记优先响应点击。
 - 搜索/分类筛选：`syncMarkers()` 按 `getFiltered()` 的结果调用 `setMap(map)` 或 `setMap(null)`，只显示匹配的标记，不做任何聚合分组计算。
 - 标记点击：DOM `click` → `selectPoi(id, true)` 打开信息窗、高亮卡片，并强制平移地图让介绍卡居中；卡片点击 → `selectPoi(id, false)` 放大到 16 级、弹窗并居中。居中用卡片实际高度反推标记位置（`offset = 18 + card.offsetHeight / 2`），卡片中心与地图中心误差约 1~2px。
 - 被上层图标遮住的点可以放大、从左侧列表搜索/排序定位，或直接点卡片；不再受聚合插件成员数据异常、`click` 跳动/裁切等问题影响。
@@ -151,9 +156,9 @@ E:\CODE\课程设计\
 
 - **采集脚本**：`tools/fetch_baike.py`，在项目目录运行 `python tools/fetch_baike.py`；默认调用百度百科公开卡片接口，抓取每个 POI 的 `title / desc / abstract / image / url`，下载首图并统一裁剪为 640×400 的 `img/baike/pXX.jpg`；百度百科没有可靠词条的 POI 自动改用高德 POI 搜索的 `photos`；同时写出 `data/baike.js`（`window.SJZ_BAIKE`）。本次结果：31 条、31 张图（28 百科 + 3 高德）。
 - **页面使用**：`data/baike.js` 与 `data/pois.js` 一起在启动时加载；`app.js` 合并到 POI 的 `baike` 字段。
-  - 左栏卡片：`img/baike/pXX.jpg` 缩略图 + 一句简介（28 个百科 `desc` + 3 个高德补图的本地简介）；如果将来某个 POI 没有图文缓存，则回退分类图标 + 标签；
+  - 左栏卡片：有图文缓存的 31 个 POI 显示 `img/baike/pXX.jpg` 缩略图 + 一句简介；新增 83 个无缓存 POI 显示分类图标 + 看景点简介；
   - 信息窗：封面图（低部深色柔光渐变保证文字可读）+ `abstract` 前 80 字 + 元信息行中的来源外链（百度百科显示「百科 ↗」，高德显示「高德 ↗」）。
-- **覆盖情况**：31 / 31。百度百科覆盖 28 个（p12/p13 用「石家庄动物园」「石家庄西山森林公园」精确匹配，p02/p11/p30 用别名匹配到带实景图的词条）；另外 3 个用高德地图 POI 搜索返回的 `photos` 补齐：长安万达广场 → 万达广场(石家庄长安店) 第 1 张、欢乐汇 100FUN CITY → 第 3 张、砂之船奥莱 → 砂之船(石家庄)奥莱 第 1 张。
+- **覆盖情况**：原有 31 个 POI 覆盖 31 / 31；新增 83 个看景点地点暂无百科图文缓存，卡片/信息窗使用分类图标或分类色柔光封面 + 简介。百度百科覆盖原有 28 个（p12/p13 用「石家庄动物园」「石家庄西山森林公园」精确匹配，p02/p11/p30 用别名匹配到带实景图的词条）；另外 3 个用高德地图 POI 搜索返回的 `photos` 补齐：长安万达广场 → 万达广场(石家庄长安店) 第 1 张、欢乐汇 100FUN CITY → 第 3 张、砂之船奥莱 → 砂之船(石家庄)奥莱 第 1 张。
 - **千帆 API 说明**：用户提供的千帆文档 `https://cloud.baidu.com/doc/qianfan-api/s/Cmocj7w03` 对应接口为 `GET https://appbuilder.baidu.com/v2/baike/lemma/get_content?search_type=lemmaTitle&search_key=词条名`，鉴权 `Authorization: Bearer <API Key>`，返回 `lemma_title / lemma_desc / summary / pic_url / url`。前端直连会暴露 Key 且受 CORS/配额限制，因此更适合放在服务端或构建期批量抓取。脚本已支持 `--source qianfan`（需设置环境变量 `QIANFAN_API_KEY`），但本次没有 Key，实际数据由公开接口生成；千帆分支未实测。
 - **为什么不用直接爬网页**：直接访问 `baike.baidu.com/item/...` 在脚本环境返回 403（安全校验），而公开卡片接口一次返回摘要/首图/词条链接，更稳定、字段更规整。
 - **补充说明**：高德 POI 搜索接口为 `https://restapi.amap.com/v3/place/text?...&extensions=all&key=...`，返回项中的 `photos[].url` 用作封面图；信息窗中来源为高德的卡片显示「高德 ↗」外链。百科/高德图文仅课程设计演示使用。
@@ -170,7 +175,7 @@ E:\CODE\课程设计\
 | 夜览 | `amap://styles/dark` | 市域外遮罩同步改成深色 `#0b1220`、边界 `#818cf8`；面板保持 soft-light |
 | 卫星 | `AMap.TileLayer.Satellite` + `AMap.TileLayer.RoadNet` | 卫星影像 + 路网；切换回浅色/夜览会恢复原底图图层并重新应用样式 |
 
-- 隐藏高德默认 POI 标注：初始化 `features: ["bg","road","building"]`（去掉 `point`），只保留自建 31 个地点标记。
+- 隐藏高德默认 POI 标注：初始化 `features: ["bg","road","building"]`（去掉 `point`），只保留自建 114 个地点标记。
 - 自定义样式 ID：在高德控制台「自定义地图」创建浅色样式并发布，把 ID 填到 `js/app.js` 的 `LIGHT_STYLE_ID`；不需要改 HTML/配置模板。
 - 切换实现：`applyMapStyle(name)` 负责 `setLayers` / `setMapStyle` / `setFeatures` / 遮罩配色 / 按钮态 / 持久化；地图的 `getLayers()` 原始底图保存在 `baseMapLayers`，卫星图层首次使用时创建并缓存。
 
@@ -186,7 +191,7 @@ E:\CODE\课程设计\
 - 出行偏好：步行 `AMap.Walking`、骑行 `AMap.Riding`、驾车 `AMap.Driving`、公共交通 `AMap.Transfer`。
   - **为什么公共交通里会有公交**：高德 `AMap.Transfer` 返回的是「公交 + 地铁 + 步行」组合换乘方案（没有“只坐地铁”的策略）；当两地之间没有地铁覆盖或需要公交换乘时，方案里自然会出现公交段。页面把这些段都按实际线路拆分显示（地铁用靛蓝徽标、公交用薄荷徽标）。
   - 选方案策略：在多条换乘方案中，按 segments 的 transit_mode 统计——优先地铁段里程最长 → 公交段最少 → 用时最短，所以“公共交通”= 优先地铁的公交/地铁组合出行。
-- 出发点：默认「河北地质大学博物馆」；输入框带 datalist（列出左侧 31 个地点），也可手输地点名；非 POI 时用 `AMap.PlaceSearch`（城市限定石家庄）解析坐标。
+- 出发点：默认「河北地质大学博物馆」；输入框带 datalist（列出左侧 114 个地点），也可手输地点名；非 POI 时用 `AMap.PlaceSearch`（城市限定石家庄）解析坐标。
 - 出行时间：`datetime-local`，默认当前时间（精确到分钟），修改后本地重算时间轴。
 - 游览时间：每个站点右侧输入框，默认 60 分钟，范围 0~1440 分钟；修改后按已获取的路程时间直接重算全程。
 - 全程估计：以输入时间为起点，逐站输出「到达 · 站点」（第 N 程 · 方式 X 分钟 · Y km）与「离开 · 站点」（游览 Z 分钟）；每两程之间的间隔就是上一站游览时间；最后给出结束时间、全程时长、总里程，跨日会标注日期。
@@ -224,20 +229,20 @@ GitHub Pages 部署：
 
 | 测试 | 结果 |
 |---|---|
-| 页面加载 | ✅ 31 条卡片，标题栏不再显示地点/区县/主题统计，分类 chips：全部31 / 景点18 / 商圈8 / 交通5 |
-| 百科/高德卡片 | 加载后统计 | 31 张卡片全部有图有简介 | ✅ photo=31、intro=31、回退=0；`loading="lazy"`=31，首屏图加载成功（其余滚动加载） |
+| 页面加载 | ✅ 114 条卡片，分类 chips：全部114 / 景区96 / 商圈13 / 交通5 |
+| 卡片图文 | 加载后统计 | 原有 31 张有百科/高德图，新增 83 张回退分类图标 + 简介 | ✅ photo=31、intro=114、图标回退=83；`loading="lazy"`=114，首屏图加载成功 |
 | 高德补图 | 查看 长安万达 / 欢乐汇 / 砂之船 卡片 | 用高德 POI 照片，信息窗显示「高德 ↗」 | ✅ 三张卡片均显示高德照片；p27 信息窗链接为高德 POI 详情 |
 | 百科信息窗 | 点击「隆兴寺」卡片 | 封面图、百科摘要、百科链接 | ✅ 封面 `img/baike/p01.jpg`，摘要 80 字，链接到百科词条；信息卡高 401，居中误差 ≤2px |
 | 地图范围 | ✅ 只有石家庄市域可见，市外为雾灰；边界柔靛蓝描边 |
 | 点击卡片「隆兴寺」 | ✅ 飞到正定并放大到 16 级，弹出自定义信息窗，卡片高亮 |
-| 标记不聚合 | 初始加载 + 搜索「古」 | 31 个独立标记、无聚合点；筛选后只显示匹配标记 | ✅ 初始 cards=31 / pins=31 / cluster=0；搜索后 9 cards / 9 pins |
+| 标记不聚合 | 初始加载 + 搜索「古」 | 114 个独立标记、无聚合点；筛选后只显示匹配标记 | ✅ 初始 cards=114 / pins=114 / cluster=0；搜索后 33 cards / 33 pins |
 | 介绍卡居中 | 点卡片 p01/p37/p04/p30/p28；总览点标记 | 卡片中心与地图中心一致 | ✅ dx=0、dy=1.3~1.6px；点卡片与点标记都居中；关闭后 fitAll 正常、边界恢复 |
 | 底图风格切换 | 依次点击 夜览 / 卫星 / 浅色，再刷新页面 | 底图切换、遮罩跟随、选择持久化 | ✅ style=dark/satellite/light；卫星显示卫星+路网；刷新后仍为夜览并恢复 `localStorage`；控制台 0 报错 |
 | 隐藏默认 POI 标注 | 读取初始 features | 仅 bg/road/building | ✅ `map.getFeatures()` = `["bg","road","building"]` |
 | 路线精修（驾车） | 古城文化游 3 站 | 3 条线、4 个端点圆点、点击到达行高亮 | ✅ lines=3 / dots=4，点击第 1 程线宽 6→10，activeRows=1；再次点击取消 |
 | 路线精修（步行） | 切到步行重新规划 | 步行虚线 | ✅ 3 条线 `strokeStyle` 全为 `dashed`，端点圆点仍为 4 个 |
 | 放大后移动鼠标 | ✅ 地图不再跟随指针，不需要再点一次地图；拖拽可正常使用 |
-| 搜索「古」 | ✅ 列表过滤为 9 条 |
+| 搜索「古」 | ✅ 列表过滤为 33 条 |
 | 分类「商圈」 | ✅ 8 条 |
 | 初始控件 | ✅ 出行偏好默认驾车；出发点默认「河北地质大学博物馆」；出行时间默认当前时刻；datalist 31 项 |
 | 点击「古城文化游」 | ✅ 3 站默认各 60 分钟，驾车 28.6 km，7 条时间轴记录（出发 + 3×(到达+离开)） |
@@ -266,7 +271,7 @@ GitHub Pages 部署：
 
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
-- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261221-2330`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261221-2350`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：
@@ -298,7 +303,7 @@ GitHub Pages 部署：
 | 维度 | 发现 | 处理 |
 |---|---|---|
 | 命名/格式 | `currentMapStyle`、`MAP_STYLES[].label` 只写不读；部分模板字符串过长 | 删除未使用变量/字段；关键函数补注释；`planLeg` 拆出 `planSingleMode`/`parseTransitPlan` |
-| 性能 | 每次筛选重复拼接+小写搜索串；分类计数重复 filter；列表 31 张大图全部立即加载 | `POIS` 初始化时预计算 `__sjzSearch`；`CAT_COUNTS` 只算一次；卡片图 `loading="lazy" decoding="async"` |
+| 性能 | 每次筛选重复拼接+小写搜索串；分类计数重复 filter；列表 114 张卡片全部立即加载 | `POIS` 初始化时预计算 `__sjzSearch`；`CAT_COUNTS` 只算一次；卡片图 `loading="lazy" decoding="async"` |
 | 设计 | `planLeg` 内步行/骑行/驾车三份重复回调；地图/风格/路线集中在 IIFE | 三方式合并为 `planSingleMode`；交通换乘解析独立；`applyMapStyle`/`syncMarkers` 已按职责拆分；剩余单文件结构在「不足」中说明 |
 | 安全 | 百科外链未校验协议；Python `urlopen` 未显式关闭、无下载上限、无协议校验 | `safeUrl` 仅允许 `http(s)`；`http_get` 用 `with` + 2xx/协议校验 + 10MB 上限；`safe_http_url` 过滤 `javascript:`；无 SQL/数据库，因此 SQL 注入不适用 |
 | 资源/健壮性 | 选中卡片后 420ms 延迟弹窗，若期间点地图取消，定时器仍会弹窗 | `clearActive` 清 `infoTimer`；`openInfo` 检查 `state.activeId === p.id`；测试已覆盖 |

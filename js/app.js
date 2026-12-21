@@ -10,11 +10,11 @@
   // 合并百度百科缓存（data/baike.js，由 tools/fetch_baike.py 一次性生成）
   const BAIKE = window.SJZ_BAIKE || {};
   POIS.forEach((p) => { if (BAIKE[p.id]) p.baike = BAIKE[p.id]; });
-  const CATS = ["景点", "商圈", "交通"];
+  const CATS = ["景区", "商圈", "交通"];
   const CAT_META = {
-    "景点": { color: "#6aa88a", soft: "#d9f0e5", dark: "#3f7f66", icon: "img/icons/attraction.png" },
-    "商圈": { color: "#e08a6a", soft: "#fbe1d4", dark: "#b0654a", icon: "img/icons/business.png" },
-    "交通": { color: "#7c8fd6", soft: "#e0e7fd", dark: "#5566b8", icon: "img/icons/traffic.png" }
+    "景区": { color: "#6aa88a", dot: "#22c55e", soft: "#d9f0e5", dark: "#3f7f66", icon: "img/icons/attraction.png" },
+    "商圈": { color: "#e08a6a", dot: "#ef4444", soft: "#fbe1d4", dark: "#b0654a", icon: "img/icons/business.png" },
+    "交通": { color: "#7c8fd6", dot: "#3b82f6", soft: "#e0e7fd", dark: "#5566b8", icon: "img/icons/traffic.png" }
   };
 
   // 石家庄市行政边界（GCJ-02）与外包框
@@ -34,7 +34,7 @@
   // 取 POI 图标：优先单个 POI 的 icon（如机场），否则用分类图标
   function poiIcon(p) {
     if (p && p.icon) return p.icon;
-    const m = CAT_META[(p && p.category) || "景点"] || CAT_META["景点"];
+    const m = CAT_META[(p && p.category) || "景区"] || CAT_META["景区"];
     return m.icon;
   }
 
@@ -150,11 +150,12 @@
   function createPoiMarkers() {
     markers.clear();
     POIS.forEach((p) => {
-      const meta = CAT_META[p.category] || CAT_META["景点"];
+      const meta = CAT_META[p.category] || CAT_META["景区"];
       const el = document.createElement("div");
       el.className = "poi-pin";
-      el.style.setProperty("--c", meta.color);
-      el.innerHTML = `<img src="${poiIcon(p)}" alt="">`;
+      el.style.setProperty("--c", meta.dot || meta.color);
+      el.title = p.name;
+      el.setAttribute("aria-label", p.name);
       el.addEventListener("click", (ev) => {
         ev.stopPropagation();
         lastMarkerClick = Date.now();
@@ -426,7 +427,7 @@
       return `<span class="chip ${state.cat === c ? "active" : ""}" data-cat="${c}">
         ${mark}${c}<b>${counts[c]}</b></span>`;
     };
-    // 「全部」单独一行，景点 / 商圈 / 交通 放第二行
+    // 「全部」单独一行，景区 / 商圈 / 交通 放第二行
     $("catChips").innerHTML =
       `<div class="chip-row" data-row="all">${mk("全部")}</div>` +
       `<div class="chip-row" data-row="cats">${CATS.map(mk).join("")}</div>`;
@@ -441,13 +442,13 @@
       return;
     }
     box.innerHTML = list.map((p) => {
-      const m = CAT_META[p.category] || CAT_META["景点"];
+      const m = CAT_META[p.category] || CAT_META["景区"];
       const inRoute = state.routeIds.indexOf(p.id) !== -1;
       const rating = p.rating ? `<span class="star">★ ${p.rating}</span>` : "";
       const tags = (p.tags || []).slice(0, 2).map((t) => `<span>${esc(t)}</span>`).join("");
       const photo = poiPhoto(p);
-      const cardIntro = p.baike ? (p.baike.desc || p.baike.abstract || p.desc) : "";
-      const extra = p.baike
+      const cardIntro = p.baike ? (p.baike.desc || p.baike.abstract || p.desc) : (p.desc || "");
+      const extra = cardIntro
         ? `<div class="card-intro">${esc(trimText(cardIntro, 62))}</div>`
         : `<div class="card-tags">${tags}</div>`;
       return `<article class="poi-card ${state.activeId === p.id ? "active" : ""}" data-id="${esc(p.id)}">
@@ -468,7 +469,7 @@
   function renderLegend() {
     const box = $("mapLegend");
     const items = CATS.map((c) =>
-      `<div class="lg-item"><img class="lg-icon" src="${CAT_META[c].icon}" alt="">${c}<em>${CAT_COUNTS[c]}</em></div>`
+      `<div class="lg-item"><span class="lg-dot" style="--dot:${CAT_META[c].dot}"></span>${c}<em>${CAT_COUNTS[c]}</em></div>`
     ).join("");
     box.innerHTML = `<div class="lg-title">图例</div>${items}`;
   }
@@ -499,7 +500,7 @@
   }
 
   function infoHtml(p) {
-    const m = CAT_META[p.category] || CAT_META["景点"];
+    const m = CAT_META[p.category] || CAT_META["景区"];
     const inRoute = state.routeIds.indexOf(p.id) !== -1;
     const rating = p.rating ? `<span class="star">★ ${p.rating}</span>` : "";
     const tags = (p.tags || []).map((t) => `<span>${esc(t)}</span>`).join("");

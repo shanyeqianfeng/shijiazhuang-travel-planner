@@ -387,31 +387,30 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .map-ctrl button:active { transform: scale(0.94); box-shadow: var(--shadow-button-pressed); }
 #fitAll { font-size: 16px; font-weight: 700; letter-spacing: 0.5px; font-family: var(--font-sans); }
 
-/* 自定义标记：柔和图标块 */
+/* 地图注记：绿 / 红 / 蓝小点 + 白色外圈（景区 / 商圈 / 交通） */
 .poi-pin {
-  width: 40px; height: 40px; border-radius: var(--radius-buttons);
-  display: flex; align-items: center; justify-content: center;
-  background: var(--color-cloud);
-  color: transparent; font-size: 0;
-  border: none;
-  box-shadow: 0 8px 20px rgba(148, 163, 184, 0.35);
+  box-sizing: border-box;
+  width: 16px; height: 16px; border-radius: 999px;
+  background: var(--c);
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 7px rgba(15, 23, 42, 0.30);
   position: relative;
-  transition: transform 300ms ease, box-shadow 300ms ease;
+  transition: transform 180ms ease, box-shadow 180ms ease;
   cursor: pointer;
 }
-.poi-pin::after { content: none; }
-.poi-pin img {
-  width: 100%; height: 100%;
-  object-fit: contain;
-  border-radius: 50%;
-  display: block;
-  padding: 4px;
-}
-.poi-pin:hover { transform: translateY(-3px) scale(1.06); box-shadow: 0 12px 26px rgba(99, 102, 241, 0.25); }
+.poi-pin:hover { transform: scale(1.25); box-shadow: 0 4px 11px rgba(15, 23, 42, 0.34); }
 .poi-pin.active {
-  transform: translateY(-4px) scale(1.14);
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 18px 32px rgba(99, 102, 241, 0.28);
+  transform: scale(1.5);
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.24), 0 3px 10px rgba(15, 23, 42, 0.34);
   z-index: 5;
+}
+.lg-dot {
+  box-sizing: border-box;
+  width: 12px; height: 12px; border-radius: 999px;
+  display: inline-block; flex: 0 0 auto;
+  background: var(--dot);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
 }
 
 /* InfoWindow 自定义卡片（Soft Card） */
@@ -857,8 +856,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 /* 选中地点标记：柔和呼吸光环 */
 @keyframes pinPulse {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.22), 0 18px 32px rgba(99, 102, 241, 0.28); }
-  50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0.08), 0 18px 34px rgba(99, 102, 241, 0.28); }
+  0%, 100% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.24), 0 3px 10px rgba(15, 23, 42, 0.34); }
+  50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0.08), 0 3px 10px rgba(15, 23, 42, 0.34); }
 }
 .poi-pin.active { animation: pinPulse 2s ease-in-out infinite; }
 
