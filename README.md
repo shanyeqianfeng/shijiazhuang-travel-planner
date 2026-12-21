@@ -227,16 +227,17 @@ GitHub Pages 部署：
 
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
-- 目标子域名：`travel.qianfeng.online`（Cloudflare DNS 中给 `travel` 添加 CNAME → `shanyeqianfeng.github.io`，代理状态先设为仅 DNS；随后在 GitHub Pages 设置自定义域名 `travel.qianfeng.online` 并启用 HTTPS）。
+- 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
+- Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：
   - `index.html` 只读取 `js/config.js`；
   - `js/config.js` 在 `.gitignore` 中，仓库里只有 `js/config.example.js` 模板；
   - 仓库 Secrets 保存 `AMAP_JS_KEY`、`AMAP_SECURITY_JS_CODE`，`.github/workflows/pages.yml` 构建时生成 `js/config.js`，不写回仓库；
   - `tools/fetch_baike.py` 的高德 Web 服务 Key 改为从环境变量 `AMAP_KEY` 读取，无默认值；千帆从 `QIANFAN_API_KEY` 读取。
-- 仓库已重建为干净的单条提交历史，旧提交（含真实 Key）已随旧库删除；源码扫描无 Key 字符串，`js/` 下只有 `app.js` 与 `config.example.js`。
-- 说明：高德 JS API Key 与安全密钥最终会出现在浏览器加载的 `config.js` 中，这是 JS API 2.0 的标准用法；请在阿里/高德控制台给 `travel.qianfeng.online` 和 `shanyeqianfeng.github.io` 配置域名白名单。Web 服务 Key 只用于本地抓取脚本，不进入公开仓库与线上页面。
+- 仓库已重建为干净历史，旧提交（含真实 Key）已随旧库删除；源码扫描无 Key 字符串，`js/` 下只有 `app.js` 与 `config.example.js`。
+- 说明：高德 JS API Key 与安全密钥最终会出现在浏览器加载的 `config.js` 中，这是 JS API 2.0 的标准用法；不要给页面用的 JS API Key 设置 IP 白名单（访客 IP 不固定，会报 INVALID_USER_IP）。若高德控制台只看到 IP 白名单，通常是选成了 Web 服务 Key —— 那个 Key 只用于本地抓取脚本，已不进入公开仓库与线上页面，可按需给本机公网 IP 设置白名单。
 
-## 九、可以继续加的点
+## 十、可以继续加的点
 
 - 图片照片卡片（本地图片或 Wikimedia 公共授权图）
 - 站点拖拽排序、公交方案列表选择
