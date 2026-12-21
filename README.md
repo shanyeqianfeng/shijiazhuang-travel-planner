@@ -265,6 +265,7 @@ GitHub Pages 部署：
 
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261221-2315`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：
