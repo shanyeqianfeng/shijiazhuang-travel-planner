@@ -31,6 +31,14 @@
   // 区县下拉：从地点数据中提取，按中文排序
   const AREAS = Array.from(new Set(POIS.map((p) => p.area).filter(Boolean)))
     .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+  // 各区县的分类计数：选择区县后，全部/景区/商圈/交通与图例数字同步变化
+  const AREA_COUNTS = { "全部": CAT_COUNTS };
+  AREAS.forEach((area) => {
+    const list = POIS.filter((p) => p.area === area);
+    const counts = { "全部": list.length };
+    CATS.forEach((c) => { counts[c] = list.filter((p) => p.category === c).length; });
+    AREA_COUNTS[area] = counts;
+  });
   POIS.forEach((p) => {
     p.__sjzSearch = [
       p.name, p.area, p.kind, p.category, p.desc, (p.tags || []).join(" ")
@@ -434,7 +442,7 @@
 
   /* ---------------- 列表 ---------------- */
   function renderChips() {
-    const counts = CAT_COUNTS;
+    const counts = AREA_COUNTS[state.area] || CAT_COUNTS;
     const mk = (c) => {
       const mark = c === "全部"
         ? `<i style="--dot:#6366f1"></i>`
@@ -491,8 +499,9 @@
 
   function renderLegend() {
     const box = $("mapLegend");
+    const counts = AREA_COUNTS[state.area] || CAT_COUNTS;
     const items = CATS.map((c) =>
-      `<div class="lg-item"><span class="lg-dot" style="--dot:${CAT_META[c].dot}"></span>${c}<em>${CAT_COUNTS[c]}</em></div>`
+      `<div class="lg-item"><span class="lg-dot" style="--dot:${CAT_META[c].dot}"></span>${c}<em>${counts[c]}</em></div>`
     ).join("");
     box.innerHTML = `<div class="lg-title">图例</div>${items}`;
   }
@@ -1287,6 +1296,8 @@
       const sel = e.target.closest("#areaFilter");
       if (!sel) return;
       state.area = sel.value;
+      renderChips();
+      renderLegend();
       refreshFilter();
     });
 
