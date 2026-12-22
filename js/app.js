@@ -28,6 +28,9 @@
   // 预计算：搜索串与分类计数（POI 数据是静态的，避免每次筛选/渲染重复拼接、过滤）
   const CAT_COUNTS = { "全部": POIS.length };
   CATS.forEach((c) => { CAT_COUNTS[c] = POIS.filter((p) => p.category === c).length; });
+  // 区县下拉：从地点数据中提取，按中文排序
+  const AREAS = Array.from(new Set(POIS.map((p) => p.area).filter(Boolean)))
+    .sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
   POIS.forEach((p) => {
     p.__sjzSearch = [
       p.name, p.area, p.kind, p.category, p.desc, (p.tags || []).join(" ")
@@ -67,6 +70,7 @@
 
   const state = {
     cat: "全部",
+    area: "全部",
     q: "",
     sort: "rating",
     activeId: null,
@@ -144,6 +148,7 @@
     const q = state.q.toLowerCase();
     const list = POIS.filter((p) => {
       if (state.cat !== "全部" && p.category !== state.cat) return false;
+      if (state.area !== "全部" && p.area !== state.area) return false;
       return !q || p.__sjzSearch.indexOf(q) !== -1;
     });
     if (state.sort === "rating") {
@@ -437,9 +442,16 @@
       return `<span class="chip ${state.cat === c ? "active" : ""}" data-cat="${c}">
         ${mark}${c}<b>${counts[c]}</b></span>`;
     };
-    // 「全部」单独一行，景区 / 商圈 / 交通 放第二行
+    // 「全部」和区县下拉放第一行，景区 / 商圈 / 交通 放第二行
+    const areaOptions = ["全部"].concat(AREAS).map((a) =>
+      `<option value="${esc(a)}" ${state.area === a ? "selected" : ""}>${a === "全部" ? "全部区县" : esc(a)}</option>`
+    ).join("");
     $("catChips").innerHTML =
-      `<div class="chip-row" data-row="all">${mk("全部")}</div>` +
+      `<div class="chip-row" data-row="all">${mk("全部")}` +
+      `<label class="area-filter" title="按区县筛选">` +
+      `<span>区县</span>` +
+      `<select id="areaFilter" aria-label="按区县筛选">${areaOptions}</select>` +
+      `</label></div>` +
       `<div class="chip-row" data-row="cats">${CATS.map(mk).join("")}</div>`;
   }
 
@@ -1269,6 +1281,12 @@
       if (!chip) return;
       state.cat = chip.dataset.cat;
       renderChips();
+      refreshFilter();
+    });
+    $("catChips").addEventListener("change", (e) => {
+      const sel = e.target.closest("#areaFilter");
+      if (!sel) return;
+      state.area = sel.value;
       refreshFilter();
     });
 

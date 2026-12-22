@@ -40,6 +40,7 @@ python -m http.server 8000
 | 列表联动 | 左侧卡片列表，点击卡片 → 地图飞到该点并弹出信息窗，**地图强制平移使介绍卡整体居中**；点击地图标记 → 高亮对应卡片，同时把介绍卡居中 |
 | 搜索 | 按名称、区县、类型、描述、标签实时过滤（含清空按钮、Esc 清空） |
 | 分类筛选 | 顶部 chips 过滤，列表与地图标记同步显示/隐藏 |
+| 区县筛选 | 「全部」chip 旁新增区县下拉（默认“全部区县”），列出数据中全部区县；与搜索/分类/排序叠加，筛选后列表与地图标记同步 |
 | 排序 | 评分优先 / 名称排序 / 按区县 |
 | 信息窗 | 自定义卡片：百科图片/分类色封面、类别、区县、评分、开放时间、简介（优先百科摘要）、标签、地址、电话、「百科 ↗」链接、「加入路线」「设为出发点」 |
 | 路线规划 | 4 条推荐路线；也可自由加入多个地点。第一行**出行偏好**：步行 / 骑行 / 驾车 / 公共交通（优先地铁）；第二行**出发点**：可从左侧地点选或手动输入（非 POI 用 PlaceSearch 解析）；第三行**出行时间**：datetime-local，默认当前时间 |
@@ -84,6 +85,10 @@ python -m http.server 8000
 |---|---|
 | ![中间宽度地图](screenshots/18-medium-map.png) | ![中间宽度路线](screenshots/19-medium-route.png) |
 
+| 桌面：区县下拉 | 手机：区县下拉（正定县） |
+|---|---|
+| ![区县下拉](screenshots/20-area-filter.png) | ![手机区县](screenshots/21-mobile-area-filter.png) |
+
 ## 三、文件结构
 
 ```
@@ -112,7 +117,7 @@ E:\CODE\课程设计\
 ├─ tools\fetch_kjdf_photos.py     新增地点高德照片抓取脚本（生成 data/kjdf_images.js 与 img/kjdf/）
 ├─ tools\fetch_kjdf_baike.py      新增地点百科优先抓取脚本（百科缺失回退高德，生成 data/kjdf_baike.js）
 ├─ tools\build_thumbs.py          列表缩略图生成脚本（img/baike + img/kjdf → img/thumbs 160×160）
-├─ screenshots\                  运行截图（01~08、11~19；含中间宽度与手机端）
+├─ screenshots\                  运行截图（01~08、11~21；含中间宽度、手机端与区县筛选）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
 ├─ 启动.bat                      一键启动本地服务
 └─ README.md
@@ -290,6 +295,8 @@ GitHub Pages 部署：
 | 手机端 | 390×844 视口 | 只显示地图；左侧点击展开；右侧下方拉出 | ✅ 地图 390×772；左侧抽屉 335px；底部面板 692px；无横向溢出 |
 | 中间宽度 | 1000×800 视口 | 左栏/搜索保持；路线栏底部拉出 | ✅ 左栏 340、地图 600×680；路线栏默认隐藏、点底部后 656px 高；路线预设 3 站/12.8km；无横向溢出 |
 | 宽度边界 | 900 / 1320 / 1321px | 900 走手机、1320 走中间、1321 回桌面 | ✅ 900 左栏隐藏；1320 左栏 340 + 底部栏；1321 三栏、底部栏隐藏 |
+| 区县筛选 | 下拉选「正定县」、再叠加「景区」 | 列表与地图只保留对应区县/类别 | ✅ 正定县 19 条/19 点；正定县+景区 16 条；全部+景区 96 条；全部区县选项 20 个（含全部） |
+| 区县筛选（手机） | 390×844 打开左侧抽屉选正定县 | 下拉可用、抽屉不关闭 | ✅ 下拉 121×34，位于「全部」旁；19 条；无横向溢出 |
 | 手机端交互 | 点地点、点路线、遮罩关闭、桌面回退 | 抽屉/底部面板行为正常，桌面仍为三栏 | ✅ 卡片点击后左抽屉关闭并弹信息窗；路线预设可规划（3 站 / 12.8 km）；桌面 1700px 左右栏 visible、移动按钮 none |
 | 信息窗定时器取消 | 点卡片后 80ms 内点地图空白处 | 不弹信息窗、不残留选中 | ✅ 0.9s 后 info=false、activeCards=0、activePins=0 |
 | 外链协议过滤 | 把 p01 的百科链接改成 `javascript:alert(1)` 再点卡片 | 不渲染外链 | ✅ link=false、href=""（safeUrl 仅放行 http/https） |
@@ -301,7 +308,7 @@ GitHub Pages 部署：
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
 - 图片加载优化：列表卡片原来直接加载 640×400 原图（约 5.75MB），而卡片只显示 60×60；现由 `tools/build_thumbs.py` 生成 160×160 缩略图（111 张共约 724KB，平均 ~6.5KB/张），`loading="lazy"` + `decoding="async"`，信息窗仍按需加载 640×400 原图；改动图片后重新运行 `python tools/build_thumbs.py`。
-- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0110`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0120`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：
