@@ -48,7 +48,7 @@ python -m http.server 8000
 | 全程估计 | 替代原「数据洞察」栏目：以输入时间为开始，按出行偏好分步列出每一程交通时间与里程、「到达 / 离开」节点，以及站点游览时间（每程间隔 = 对应游览时间）；给出结束时间、全程时长、总里程，跨日会标日期；**公共交通时额外标注每条地铁/公交线路与上车站、下车站、途经站数、步行接驳距离** |
 | 界面风格 | **StyleKit 柔和界面风 soft-ui**：雾灰画布、24px 白卡片、16px 按钮/输入框、靛蓝主色、彩色柔光阴影、hover 上浮、focus 可见、减少动态效果适配 |
 | 地址栏图标 | 由 `素材\EA412E944840B9C95A323960FA3EF4F6.png`（圆形地图定位 logo，白底转透明）生成 `favicon.ico` + 16/32/48/192/512 PNG + `apple-touch-icon.png` + `site.webmanifest` |
-| 响应式 | 宽屏三栏；<1320px 变两栏 + 右侧下移；<900px 单栏 |
+| 响应式 | 宽屏三栏；<1320px 变两栏 + 右侧下移；<900px 只显示地图，左侧“☰ 地点”点击展开抽屉，底部“⌃ 路线规划”下方拉出面板 |
 
 ### 截图
 
@@ -67,6 +67,18 @@ python -m http.server 8000
 | 夜览底图 | 卫星底图 |
 |---|---|
 | ![夜览](screenshots/11-map-dark.png) | ![卫星](screenshots/12-map-satellite.png) |
+
+| 手机端：只显示地图 | 手机端：左侧点击展开 |
+|---|---|
+| ![手机地图](screenshots/13-mobile-map.png) | ![手机左侧](screenshots/14-mobile-left.png) |
+
+| 手机端：地点信息窗 | 手机端：下方拉出路线 |
+|---|---|
+| ![手机信息窗](screenshots/15-mobile-info.png) | ![手机路线](screenshots/16-mobile-route.png) |
+
+| 手机端：底部路线规划完成 |
+|---|
+| ![手机路线规划](screenshots/17-mobile-route-plan.png) |
 
 ## 三、文件结构
 
@@ -96,7 +108,7 @@ E:\CODE\课程设计\
 ├─ tools\fetch_kjdf_photos.py     新增地点高德照片抓取脚本（生成 data/kjdf_images.js 与 img/kjdf/）
 ├─ tools\fetch_kjdf_baike.py      新增地点百科优先抓取脚本（百科缺失回退高德，生成 data/kjdf_baike.js）
 ├─ tools\build_thumbs.py          列表缩略图生成脚本（img/baike + img/kjdf → img/thumbs 160×160）
-├─ screenshots\                  运行截图（01~08、11~12）
+├─ screenshots\                  运行截图（01~08、11~17；含手机端）
 ├─ docs\课程设计说明.md          可直接改写进课程设计报告的设计说明
 ├─ 启动.bat                      一键启动本地服务
 └─ README.md
@@ -155,7 +167,7 @@ E:\CODE\课程设计\
 - **阴影**：卡片 `0 12px 32px rgba(148,163,184,.25)`，hover `0 24px 48px rgba(99,102,241,.20)`；主按钮 rest `0 10px 24px rgba(99,102,241,.25)`、hover `0 18px 32px rgba(99,102,241,.35)`、按下 `inset 0 4px 10px rgba(67,56,202,.28)`。
 - **组件**：顶栏为白色磨砂条；左右面板为 24px 白卡片；搜索/文本/时长输入框雾灰底、无描边、16px 圆角，聚焦时白底 + 4px 靛蓝外环 + 柔光；分类 chips、推荐路线、出行偏好为圆角胶囊/分段控件；地图缩放按钮为 42px 圆形浮起按钮，hover 上浮、按下内凹；信息窗为 24px 白卡片、低饱和分类色柔光封面；toast 为靛蓝胶囊。
 - **动效**：hover 上浮 2–4px、卡片 hover 图标放大 1.1；主按钮 hover 上浮 4px、按下回落并缩放 0.96；过渡 300–500ms ease-in-out；另提供 `prefers-reduced-motion` 降级与 `:focus-visible` 3px 靛蓝焦点环。
-- **响应式**：保留项目断点 1320px / 900px；实测 1670px（三栏 360 / 1fr / 356，间距 24px）、1280px（两栏 340 + 880，无横向溢出）、820px（单栏 788，无横向溢出）。
+- **响应式**：保留项目断点 1320px / 900px；实测 1670px（三栏 360 / 1fr / 356，间距 24px）、1280px（两栏 340 + 880，无横向溢出）；<900px 只显示地图，左侧为点击展开的左侧抽屉，右侧为下方拉出的底部面板（390×844 实测无横向溢出）。
 - **适配说明**：页面是地图型工作台，为保证 WebGIS 视图可用，采用全宽三栏布局与 24px 外边距，而未把主内容压到规范的 1200px 居中容器；其余颜色、字体、圆角、阴影、组件状态与动效均按规范实现。
 
 ## 五之三、百度百科图文（一次性采集 + 本地缓存）
@@ -271,6 +283,8 @@ GitHub Pages 部署：
 | 控制台报错 | ✅ 0 条 |
 | soft-ui tokens | 读取计算样式 | 雾灰画布、24px 卡片、16px 按钮/输入框、指定阴影与字体 | ✅ body `rgb(241,245,249)`，panel 24px / shadow `rgba(148,163,184,.25) 0 12px 32px`，按钮 16px / shadow `rgba(99,102,241,.25) 0 10px 24px`，输入框 16px / 雾灰底 |
 | 响应式 | 1280 / 820 宽度 | 不出现横向溢出 | ✅ scrollWidth = innerWidth（1280 / 820） |
+| 手机端 | 390×844 视口 | 只显示地图；左侧点击展开；右侧下方拉出 | ✅ 地图 390×772；左侧抽屉 335px；底部面板 692px；无横向溢出 |
+| 手机端交互 | 点地点、点路线、遮罩关闭、桌面回退 | 抽屉/底部面板行为正常，桌面仍为三栏 | ✅ 卡片点击后左抽屉关闭并弹信息窗；路线预设可规划（3 站 / 12.8 km）；桌面 1700px 左右栏 visible、移动按钮 none |
 | 信息窗定时器取消 | 点卡片后 80ms 内点地图空白处 | 不弹信息窗、不残留选中 | ✅ 0.9s 后 info=false、activeCards=0、activePins=0 |
 | 外链协议过滤 | 把 p01 的百科链接改成 `javascript:alert(1)` 再点卡片 | 不渲染外链 | ✅ link=false、href=""（safeUrl 仅放行 http/https） |
 | 公共交通重构 | 古城文化游切到公共交通 | 换乘解析正常 | ✅ 3 行到达、4 个端点圆点、总结含「结束」 |
@@ -281,7 +295,7 @@ GitHub Pages 部署：
 - 公开仓库：`https://github.com/shanyeqianfeng/shijiazhuang-travel-planner`
 - 默认在线地址：`https://shanyeqianfeng.github.io/shijiazhuang-travel-planner/`
 - 图片加载优化：列表卡片原来直接加载 640×400 原图（约 5.75MB），而卡片只显示 60×60；现由 `tools/build_thumbs.py` 生成 160×160 缩略图（111 张共约 724KB，平均 ~6.5KB/张），`loading="lazy"` + `decoding="async"`，信息窗仍按需加载 640×400 原图；改动图片后重新运行 `python tools/build_thumbs.py`。
-- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0030`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
+- 缓存：GitHub Pages 静态资源默认 `Cache-Control: max-age=600`；`index.html` 的 CSS/JS/data/config 引用带 `?v=YYYYMMDD-HHMM` 版本号（当前 `20261222-0100`），每次更新页面后同时递增版本号；浏览器仍可能保留旧页面，强制刷新 `Ctrl+F5` 或无痕窗口即可。
 - 在线地址（自定义子域名，已启用 HTTPS）：`https://travel.qianfeng.online/`
 - Cloudflare DNS：`travel` CNAME → `shanyeqianfeng.github.io`（仅 DNS）；GitHub Pages 自定义域名 `travel.qianfeng.online` 已配置，HTTPS 证书已签发并强制 HTTPS。
 - 公开仓库不含真实高德 Key：

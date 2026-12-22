@@ -558,11 +558,12 @@
   function selectPoi(id, fromMap) {
     const p = byId.get(id);
     if (!p || !map) return;
-    state.activeId = id;
+      state.activeId = id;
     refreshActiveUI();
     clearTimeout(infoTimer);
     setFreeCenter(true);
     if (!fromMap) {
+      if (isMobileLayout()) closeMobileDrawers();
       // 放大到聚合最大级别以上，保证被选中的点单独显示
       const zoom = Math.max(map.getZoom(), 16);
       // 把标记放到地图高度约 62% 处，给上方较高的百科信息卡留出空间
@@ -960,6 +961,8 @@
       }).join("");
     }
     renderPresets();
+    const mobileCount = $("mobileRouteCount");
+    if (mobileCount) mobileCount.textContent = state.routeIds.length ? state.routeIds.length + " 站" : "";
     // 同步卡片上的 + / ✓
     document.querySelectorAll(".card-add").forEach((b) => {
       const on = state.routeIds.indexOf(b.dataset.add) !== -1;
@@ -1205,6 +1208,45 @@
     highlightRouteLeg(state.selectedLeg >= 0 ? state.selectedLeg : null);
   }
 
+  /* ---------------- 手机端抽屉 ---------------- */
+  const mobileQuery = window.matchMedia("(max-width: 900px)");
+  function isMobileLayout() { return mobileQuery.matches; }
+
+  function closeMobileDrawers() {
+    const left = $("leftPanel"), right = $("rightPanel"), bd = $("mobileBackdrop");
+    if (left) left.classList.remove("open");
+    if (right) {
+      right.classList.remove("open", "dragging");
+      right.style.transform = "";
+    }
+    if (bd) bd.classList.remove("show");
+    const lb = $("mobileLeftBtn"), rb = $("mobileRightBtn");
+    if (lb) lb.setAttribute("aria-expanded", "false");
+    if (rb) rb.setAttribute("aria-expanded", "false");
+  }
+
+  function openMobileLeft() {
+    if (!isMobileLayout()) return;
+    if (state.activeId != null) clearActive();
+    closeMobileDrawers();
+    const left = $("leftPanel"), bd = $("mobileBackdrop");
+    if (left) left.classList.add("open");
+    if (bd) bd.classList.add("show");
+    const lb = $("mobileLeftBtn");
+    if (lb) lb.setAttribute("aria-expanded", "true");
+  }
+
+  function openMobileRight() {
+    if (!isMobileLayout()) return;
+    if (state.activeId != null) clearActive();
+    closeMobileDrawers();
+    const right = $("rightPanel"), bd = $("mobileBackdrop");
+    if (right) right.classList.add("open");
+    if (bd) bd.classList.add("show");
+    const rb = $("mobileRightBtn");
+    if (rb) rb.setAttribute("aria-expanded", "true");
+  }
+
   /* ---------------- 事件绑定 ---------------- */
   function bindEvents() {
     const listEl = $("poiList");
@@ -1318,11 +1360,58 @@
       }
     });
 
+    // ------- 手机端：左侧展开、下方拉出 -------
+    const mobileLeftBtn = $("mobileLeftBtn");
+    if (mobileLeftBtn) mobileLeftBtn.addEventListener("click", openMobileLeft);
+    const mobileRightBtn = $("mobileRightBtn");
+    if (mobileRightBtn) mobileRightBtn.addEventListener("click", openMobileRight);
+    const mobileLeftClose = $("mobileLeftClose");
+    if (mobileLeftClose) mobileLeftClose.addEventListener("click", closeMobileDrawers);
+    const mobileRightClose = $("mobileRightClose");
+    if (mobileRightClose) mobileRightClose.addEventListener("click", closeMobileDrawers);
+    const mobileBackdrop = $("mobileBackdrop");
+    if (mobileBackdrop) mobileBackdrop.addEventListener("click", closeMobileDrawers);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeMobileDrawers();
+    });
+    // 底部面板顶部小横条支持下拉关闭
+    const sheetHead = $("mobileSheetHead");
+    if (sheetHead) {
+      let dragY = null;
+      sheetHead.addEventListener("pointerdown", (e) => {
+        if (!isMobileLayout() || e.target.closest("button")) return;
+        dragY = e.clientY;
+        const right = $("rightPanel");
+        if (right) right.classList.add("dragging");
+        try { sheetHead.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      });
+      sheetHead.addEventListener("pointermove", (e) => {
+        if (dragY == null) return;
+        const dy = Math.max(0, e.clientY - dragY);
+        const right = $("rightPanel");
+        if (right) right.style.transform = "translateY(" + dy + "px)";
+      });
+      const endSheetDrag = (e) => {
+        if (dragY == null) return;
+        const dy = Math.max(0, (e && typeof e.clientY === "number" ? e.clientY : dragY) - dragY);
+        dragY = null;
+        const right = $("rightPanel");
+        if (right) {
+          right.classList.remove("dragging");
+          right.style.transform = "";
+        }
+        if (dy > 80) closeMobileDrawers();
+      };
+      sheetHead.addEventListener("pointerup", endSheetDrag);
+      sheetHead.addEventListener("pointercancel", endSheetDrag);
+    }
+
     window.addEventListener("resize", () => {
       if (map) {
         try { map.resize(); } catch (e) { /* ignore */ }
         setTimeout(updateMinZoom, 120);
       }
+      if (!isMobileLayout()) closeMobileDrawers();
     });
   }
 
