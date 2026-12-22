@@ -563,7 +563,7 @@
     clearTimeout(infoTimer);
     setFreeCenter(true);
     if (!fromMap) {
-      if (isMobileLayout()) closeMobileDrawers();
+      if (isSheetLayout()) closeMobileDrawers();
       // 放大到聚合最大级别以上，保证被选中的点单独显示
       const zoom = Math.max(map.getZoom(), 16);
       // 把标记放到地图高度约 62% 处，给上方较高的百科信息卡留出空间
@@ -1210,7 +1210,10 @@
 
   /* ---------------- 手机端抽屉 ---------------- */
   const mobileQuery = window.matchMedia("(max-width: 900px)");
+  // 901~1320px：左栏保留，右侧路线栏同样从底部拉出；≤900px 才整体变成地图+左抽屉
+  const sheetQuery = window.matchMedia("(max-width: 1320px)");
   function isMobileLayout() { return mobileQuery.matches; }
+  function isSheetLayout() { return sheetQuery.matches; }
 
   function closeMobileDrawers() {
     const left = $("leftPanel"), right = $("rightPanel"), bd = $("mobileBackdrop");
@@ -1237,7 +1240,7 @@
   }
 
   function openMobileRight() {
-    if (!isMobileLayout()) return;
+    if (!isSheetLayout()) return;
     if (state.activeId != null) clearActive();
     closeMobileDrawers();
     const right = $("rightPanel"), bd = $("mobileBackdrop");
@@ -1379,7 +1382,7 @@
     if (sheetHead) {
       let dragY = null;
       sheetHead.addEventListener("pointerdown", (e) => {
-        if (!isMobileLayout() || e.target.closest("button")) return;
+        if (!isSheetLayout() || e.target.closest("button")) return;
         dragY = e.clientY;
         const right = $("rightPanel");
         if (right) right.classList.add("dragging");
