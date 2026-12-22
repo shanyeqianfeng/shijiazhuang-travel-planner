@@ -7,7 +7,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="css/style.css?v=20261222-0030" />
+  <link rel="stylesheet" href="css/style.css?v=20261222-0100" />
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="img/favicon-192.png" />
@@ -15,7 +15,7 @@
   <link rel="manifest" href="site.webmanifest" />
   <meta name="theme-color" content="#f1f5f9" />
   <!-- 高德 JS API 2.0：Key 与安全密钥放在 js/config.js（本地/部署环境生成，不提交到公开仓库） -->
-  <script src="js/config.js?v=20261222-0030"></script>
+  <script src="js/config.js?v=20261222-0100"></script>
   <script>
     (function () {
       var cfg = window.SJZ_CONFIG || {};
@@ -43,8 +43,12 @@
 
   <!-- 主体三栏 -->
   <main class="layout">
-    <!-- 左侧列表 -->
-    <aside class="panel left">
+    <!-- 左侧列表（手机端为左侧抽屉，点击“地点”展开） -->
+    <aside class="panel left" id="leftPanel">
+      <div class="mobile-drawer-head">
+        <span>地点列表</span>
+        <button type="button" class="mobile-close" id="mobileLeftClose" aria-label="关闭地点列表">×</button>
+      </div>
       <div class="search-box">
         <span class="s-icon">⌕</span>
         <input id="searchInput" type="text" placeholder="搜索景点、商圈、交通…" autocomplete="off" />
@@ -78,10 +82,25 @@
         <button class="style-btn" data-map-style="dark" aria-pressed="false" title="夜览暗色底图">夜览</button>
         <button class="style-btn" data-map-style="satellite" aria-pressed="false" title="卫星影像 + 路网">卫星</button>
       </div>
+      <!-- 手机端：只有地图时，左侧点击展开列表 -->
+      <button type="button" class="mobile-left-btn" id="mobileLeftBtn" aria-controls="leftPanel" aria-expanded="false">
+        <span class="m-ico" aria-hidden="true">☰</span><span>地点</span>
+      </button>
+      <!-- 手机端：底部拉出路线/全程估计 -->
+      <button type="button" class="mobile-route-bar" id="mobileRightBtn" aria-controls="rightPanel" aria-expanded="false">
+        <span class="rb-ico" aria-hidden="true">⌃</span><span>路线规划</span><span class="rb-count" id="mobileRouteCount"></span>
+      </button>
     </section>
 
-    <!-- 右侧路线 + 全程估计 -->
-    <aside class="panel right">
+    <!-- 右侧路线 + 全程估计（手机端为底部拉出面板） -->
+    <aside class="panel right" id="rightPanel">
+      <div class="mobile-sheet-head" id="mobileSheetHead">
+        <span class="sheet-grip" aria-hidden="true"></span>
+        <div class="sheet-head-row">
+          <span class="sheet-label">路线规划与全程估计</span>
+          <button type="button" class="mobile-close" id="mobileRightClose" aria-label="收起路线面板">↓</button>
+        </div>
+      </div>
       <section class="route-card">
         <div class="panel-title"><span>路线规划</span><em>ROUTE</em></div>
         <div class="preset-row" id="presetRow"></div>
@@ -129,13 +148,14 @@
     </aside>
   </main>
 
+  <div class="mobile-backdrop" id="mobileBackdrop"></div>
   <div id="toast" class="toast"></div>
-  <script src="data/boundary.js?v=20261222-0030"></script>
-  <script src="data/pois.js?v=20261222-0030"></script>
-<script src="data/kjdf_pois.js?v=20261222-0030"></script>
-<script src="data/kjdf_images.js?v=20261222-0030"></script>
-  <script src="data/baike.js?v=20261222-0030"></script>
-<script src="data/kjdf_baike.js?v=20261222-0030"></script>
-  <script src="js/app.js?v=20261222-0030"></script>
+  <script src="data/boundary.js?v=20261222-0100"></script>
+  <script src="data/pois.js?v=20261222-0100"></script>
+<script src="data/kjdf_pois.js?v=20261222-0100"></script>
+<script src="data/kjdf_images.js?v=20261222-0100"></script>
+  <script src="data/baike.js?v=20261222-0100"></script>
+<script src="data/kjdf_baike.js?v=20261222-0100"></script>
+  <script src="js/app.js?v=20261222-0100"></script>
 </body>
 </html>

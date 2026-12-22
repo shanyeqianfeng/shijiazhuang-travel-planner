@@ -861,6 +861,13 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .poi-pin.active { animation: pinPulse 2s ease-in-out infinite; }
 
+/* 手机端抽屉相关控件：桌面端隐藏 */
+.mobile-left-btn,
+.mobile-route-bar,
+.mobile-backdrop,
+.mobile-drawer-head,
+.mobile-sheet-head { display: none; }
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 1320px) {
   body { overflow: auto; }
@@ -918,6 +925,223 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .map-ctrl { top: 14px; right: 14px; }
   .map-style-switch { top: 14px; left: 14px; }
   .map-style-switch .style-btn { padding: 6px 9px; font-size: 11.5px; }
+}
+
+
+/* ---------------- 手机端：只显示地图，左侧抽屉 + 下方拉出 ---------------- */
+@media (max-width: 900px) {
+  body { overflow: hidden; }
+  .layout {
+    position: relative;
+    display: block;
+    padding: 0;
+    height: calc(100vh - 72px);
+    height: calc(100dvh - 72px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .map-wrap {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    min-height: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .panel.left {
+    position: fixed;
+    top: 72px;
+    left: 0;
+    bottom: 0;
+    width: min(86vw, 360px);
+    height: auto;
+    max-height: none;
+    z-index: 230;
+    border-radius: 0 24px 24px 0;
+    box-shadow: 18px 0 42px rgba(15, 23, 42, 0.24);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.32s;
+    will-change: transform;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panel.left.open { transform: translateX(0); visibility: visible; }
+  .panel.right {
+    display: block;
+    flex-wrap: nowrap;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: min(82vh, 720px);
+    padding: 0 20px 20px;
+    z-index: 230;
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -18px 44px rgba(15, 23, 42, 0.24);
+    overflow-y: auto;
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.32s;
+    will-change: transform;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panel.right.open { transform: translateY(0); visibility: visible; }
+  .panel.right.dragging { transition: none; }
+
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 210;
+    background: rgba(15, 23, 42, 0.44);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.28s ease;
+  }
+  .mobile-backdrop.show { opacity: 1; pointer-events: auto; }
+
+  .mobile-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 0 0 auto;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, 0.96);
+    border-bottom: 1px solid #eef2ff;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-text);
+    backdrop-filter: blur(10px);
+  }
+  .mobile-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-indigo-soft);
+    color: var(--color-indigo-deep);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    flex: none;
+  }
+  .mobile-close:active { transform: scale(0.94); }
+
+  .mobile-sheet-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: 0 -20px 12px;
+    padding: 8px 16px 10px;
+    background: rgba(255, 255, 255, 0.97);
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 1px 0 #eef2ff;
+    backdrop-filter: blur(10px);
+    touch-action: none;
+  }
+  .sheet-grip {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    margin: 0 auto 5px;
+  }
+  .sheet-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+  }
+  .sheet-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .mobile-left-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    position: absolute;
+    top: 62px;
+    left: 14px;
+    z-index: 140;
+    height: 38px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--color-indigo-deep);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(148, 163, 184, 0.28);
+    backdrop-filter: blur(10px);
+    transition: transform 0.2s ease, background 0.2s ease;
+  }
+  .mobile-left-btn .m-ico { font-size: 14px; }
+  .mobile-left-btn:active { transform: scale(0.95); background: var(--color-indigo-soft); }
+
+  .mobile-route-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    position: absolute;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 140;
+    height: 44px;
+    padding: 0 20px;
+    border: none;
+    border-radius: 999px;
+    background: var(--color-indigo);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 12px 28px rgba(99, 102, 241, 0.38);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .mobile-route-bar .rb-ico { font-size: 13px; line-height: 1; transform: translateY(-1px); }
+  .mobile-route-bar .rb-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .mobile-route-bar .rb-count:empty { display: none; }
+  .mobile-route-bar:active { transform: translateX(-50%) translateY(2px); box-shadow: var(--shadow-button-pressed); }
+
+  .map-legend {
+    bottom: 82px;
+    right: 12px;
+    padding: 10px 14px;
+    min-width: 112px;
+  }
+  .map-legend .lg-item { font-size: 12px; line-height: 1.75; }
+  .map-legend .lg-title { margin-bottom: 5px; }
+  .map-ctrl { top: 14px; right: 14px; }
+  .map-style-switch { top: 14px; left: 14px; }
 }
 
 /* 减少动效偏好 */
