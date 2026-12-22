@@ -928,8 +928,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 
-/* ---------------- 手机端：只显示地图，左侧抽屉 + 下方拉出 ---------------- */
-@media (max-width: 900px) {
+/* ---------------- 窄屏（≤1320px）：右侧路线改底部拉出；手机端再额外隐藏左栏 ---------------- */
+@media (max-width: 1320px) {
   body { overflow: hidden; }
   .layout {
     position: relative;
@@ -1142,6 +1142,58 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   .map-legend .lg-title { margin-bottom: 5px; }
   .map-ctrl { top: 14px; right: 14px; }
   .map-style-switch { top: 14px; left: 14px; }
+}
+
+
+/* ---------------- 中间宽度（901~1320px）：左栏/搜索不动，路线栏改为底部拉出 ---------------- */
+@media (min-width: 901px) and (max-width: 1320px) {
+  .layout {
+    position: relative;
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px;
+    height: calc(100vh - 80px);
+    height: calc(100dvh - 80px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .map-wrap {
+    position: relative;
+    inset: auto;
+    height: 100%;
+    min-height: 0;
+    border-radius: var(--radius-cards);
+    box-shadow: var(--shadow-card);
+  }
+  .panel.left {
+    position: static;
+    top: auto;
+    left: auto;
+    bottom: auto;
+    width: auto;
+    height: auto;
+    max-height: none;
+    z-index: auto;
+    border-radius: var(--radius-cards);
+    box-shadow: var(--shadow-card);
+    transform: none;
+    visibility: visible;
+    transition: none;
+  }
+  .mobile-left-btn,
+  .mobile-drawer-head { display: none; }
+  .map-legend {
+    bottom: 82px;
+    right: 20px;
+    padding: 16px 18px 16px;
+    min-width: 132px;
+  }
+  .map-legend .lg-item { font-size: 12.5px; line-height: 1.95; }
+  .map-legend .lg-title { margin-bottom: 8px; }
+  .map-ctrl { top: 20px; right: 20px; }
+  .map-style-switch { top: 20px; left: 20px; }
 }
 
 /* 减少动效偏好 */
