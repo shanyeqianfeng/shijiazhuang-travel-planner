@@ -1257,6 +1257,8 @@
       drawRouteDots(start, stops);
       renderItinerary();
       fitRouteBounds([start].concat(stops));
+      // 小屏/中间宽度：规划完成后收起底部面板与遮罩，地图上的地点小点立即可点
+      if (isSheetLayout()) closeMobileDrawers();
       if (failed) toast("有 " + failed + " 程重试后仍未获取到在线结果，已用直线估算（可再点开始规划重试）");
       else toast("行程规划完成");
     } catch (err) {
