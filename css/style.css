@@ -752,6 +752,34 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   transition: background 300ms ease, box-shadow 300ms ease;
 }
 .text-input::placeholder { color: var(--color-subtle); font-weight: 400; }
+
+/* 出发点输入框右侧：获取当前位置按钮 */
+.start-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.start-field .text-input { width: 100%; padding-right: 76px; }
+.locate-btn {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 12px;
+  background: var(--color-indigo-soft);
+  color: var(--color-indigo-deep);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 200ms ease, color 200ms ease, transform 200ms ease, opacity 200ms ease;
+}
+.locate-btn:hover { background: var(--color-indigo); color: #ffffff; }
+.locate-btn:active { transform: scale(0.95); }
+.locate-btn:disabled { opacity: 0.55; cursor: wait; }
+.locate-btn .locate-ico { font-size: 14px; line-height: 1; }
 .text-input:focus {
   background: var(--color-cloud);
   box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.20), 0 10px 26px rgba(99, 102, 241, 0.14);
