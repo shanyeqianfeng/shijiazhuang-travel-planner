@@ -1010,6 +1010,19 @@
           map: map
         });
         routeDots.push(marker);
+        // 路线端点/中间点只作视觉提示，不能拦截下层地点小点的点击
+        const hideWrap = () => {
+          try {
+            const wrap = div.parentElement;
+            if (wrap) {
+              wrap.classList.add("route-dot-wrap");
+              wrap.style.pointerEvents = "none";
+            }
+          } catch (e) { /* ignore */ }
+        };
+        hideWrap();
+        setTimeout(hideWrap, 0);
+        requestAnimationFrame(hideWrap);
       } catch (e) { /* ignore */ }
     });
   }

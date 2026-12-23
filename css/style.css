@@ -901,8 +901,33 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: var(--dot); border: 2.5px solid #ffffff;
   box-shadow: 0 3px 8px rgba(15, 23, 42, 0.24);
   pointer-events: none;
+  position: relative;
 }
 .route-dot.mid { width: 10px; height: 10px; border-width: 2px; }
+/* 路线圆点只是视觉层，不能抢走地点小点的点击 */
+.route-dot-wrap,
+.amap-marker:has(.route-dot) { pointer-events: none !important; }
+/* 出发点放大、加光环和“起点”标签，和普通地点小点明显区分 */
+.route-dot.start {
+  width: 22px; height: 22px; border-width: 3px;
+  box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.30), 0 5px 14px rgba(15, 23, 42, 0.30);
+}
+.route-dot.start::after {
+  content: "起点";
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.35);
+}
 .est-row.arrive { cursor: pointer; }
 .est-row.arrive.active-leg {
   background: var(--color-indigo-soft);
