@@ -87,7 +87,9 @@
     durations: {},
     lastPlan: null,
     planning: false,
-    selectedLeg: -1
+    selectedLeg: -1,
+    customStart: null,
+    locating: false
   };
 
   const $ = (id) => document.getElementById(id);
@@ -636,7 +638,7 @@
 
   function initStartControls() {
     const dl = $("startOptions");
-    dl.innerHTML = POIS.map((p) => `<option value="${esc(p.name)}"></option>`).join("");
+    if (dl) dl.innerHTML = POIS.map((p) => `<option value="${esc(p.name)}"></option>`).join("");
     const t = $("startTime");
     if (!t.value) t.value = toLocalInputValue(new Date());
     const si = $("startInput");
@@ -684,11 +686,113 @@
   async function resolveStart() {
     const text = $("startInput").value.trim();
     if (!text) throw new Error("empty");
+    if (state.customStart && state.customStart.name === text) {
+      return state.customStart;
+    }
     const hit = resolvePoiByName(text);
     if (hit) return hit;
     const place = await resolvePlace(text);
     $("startInput").value = place.name;
     return place;
+  }
+
+  // 获取当前定位并设为自定义出发点
+  function locateCurrentPosition() {
+    if (state.locating) return;
+    const btn = $("locateBtn");
+    const label = btn ? btn.querySelector(".locate-text") : null;
+    const setBusy = (busy) => {
+      state.locating = busy;
+      if (btn) btn.disabled = busy;
+      if (label) label.textContent = busy ? "定位中" : "定位";
+    };
+    const finish = (name, lng, lat) => {
+      setBusy(false);
+      const clean = String(name || "当前位置").trim() || "当前位置";
+      state.customStart = { name: clean, lng, lat, id: null };
+      $("startInput").value = clean;
+      toast("出发点已设为当前位置");
+      if (state.lastPlan && !state.planning) planRoute();
+    };
+    const fail = (msg) => {
+      setBusy(false);
+      toast(msg || "未获取到当前位置，请检查定位权限后重试");
+    };
+    const reverseGeocode = (lng, lat, accuracy) => {
+      if (!window.AMap || !AMap.Geocoder) {
+        finish("当前位置", lng, lat);
+        return;
+      }
+      try {
+        const geocoder = new AMap.Geocoder({ radius: 200, extensions: "base" });
+        geocoder.getAddress([lng, lat], (status, result) => {
+          if (status === "complete" && result && result.regeocode) {
+            finish(result.regeocode.formattedAddress || "当前位置", lng, lat);
+          } else {
+            finish("当前位置", lng, lat);
+          }
+        });
+      } catch (e) {
+        finish("当前位置", lng, lat);
+      }
+    };
+    const browserLocate = () => {
+      if (!navigator.geolocation) {
+        fail("当前浏览器不支持定位");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const accuracy = pos.coords.accuracy;
+          if (window.AMap && typeof AMap.convertFrom === "function") {
+            AMap.convertFrom([lng, lat], "gps", (status, result) => {
+              if (status === "complete" && result && result.locations && result.locations[0]) {
+                const loc = result.locations[0];
+                const glng = loc.getLng ? loc.getLng() : loc[0];
+                const glat = loc.getLat ? loc.getLat() : loc[1];
+                reverseGeocode(glng, glat, accuracy);
+              } else {
+                reverseGeocode(lng, lat, accuracy);
+              }
+            });
+          } else {
+            reverseGeocode(lng, lat, accuracy);
+          }
+        },
+        () => fail("未获取到当前位置，请检查浏览器定位权限后重试"),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    };
+    setBusy(true);
+    if (window.AMap && AMap.Geolocation) {
+      try {
+        const geo = new AMap.Geolocation({
+          enableHighAccuracy: true,
+          timeout: 10000,
+          convert: true,
+          showButton: false,
+          showMarker: false,
+          showCircle: false,
+          panToLocation: false
+        });
+        geo.getCurrentPosition((status, result) => {
+          if (status === "complete" && result && result.position) {
+            const lng = result.position.getLng ? result.position.getLng() : result.position.lng;
+            const lat = result.position.getLat ? result.position.getLat() : result.position.lat;
+            if (result.formattedAddress) finish(result.formattedAddress, lng, lat);
+            else reverseGeocode(lng, lat, result.accuracy || 0);
+          } else {
+            browserLocate();
+          }
+        });
+      } catch (e) {
+        browserLocate();
+      }
+    } else {
+      browserLocate();
+    }
   }
 
   function collectPath(list) {
@@ -1361,9 +1465,16 @@
       if (state.lastPlan && !state.planning) planRoute();
     });
     // 出发点：从左侧地点选，或手动输入
+    $("startInput").addEventListener("input", () => {
+      if (state.customStart && $("startInput").value.trim() !== state.customStart.name) {
+        state.customStart = null;
+      }
+    });
     $("startInput").addEventListener("change", () => {
       if (state.lastPlan && !state.planning) planRoute();
     });
+    const locateBtn = $("locateBtn");
+    if (locateBtn) locateBtn.addEventListener("click", locateCurrentPosition);
     // 出行时间
     $("startTime").addEventListener("input", () => { if (state.lastPlan) renderItinerary(); });
     $("startTime").addEventListener("change", () => { if (state.lastPlan) renderItinerary(); });
@@ -1379,6 +1490,7 @@
       if (setStart) {
         const p = byId.get(setStart.dataset.infoStart);
         if (p) {
+          state.customStart = null;
           $("startInput").value = p.name;
           toast("出发点已设为：" + p.name);
           if (state.lastPlan && !state.planning) planRoute();
